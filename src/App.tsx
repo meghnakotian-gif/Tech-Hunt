@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalibrationSidebar } from './components/CalibrationSidebar';
+import { DailyInputPanel } from './components/DailyInputPanel';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { ModuleOverview } from './components/ModuleOverview';
 import { ScannerViewport } from './components/ScannerViewport';
+import {
+  cloneDemoDays,
+  DailyBiometricLog,
+  DEMO_PROFILE,
+} from './data/demoProfile';
 import { ScanLayerId, ScanPlaneId } from './data/scannerConfig';
 import {
   clampSliceDepth,
@@ -17,6 +23,8 @@ export default function App() {
   const [scannerState, setScannerState] = useState<ScannerState>(() =>
     createInitialScannerState()
   );
+  const [days, setDays] = useState<DailyBiometricLog[]>(() => cloneDemoDays());
+  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
   const sweepDirectionRef = useRef<1 | -1>(1);
 
   useEffect(() => {
@@ -81,6 +89,24 @@ export default function App() {
     setScannerState(createInitialScannerState());
   };
 
+  const handleUpdateDay = (index: number, updated: DailyBiometricLog) => {
+    setDays((prev) => prev.map((day, idx) => (idx === index ? updated : day)));
+  };
+
+  const handleResetDay = (index: number) => {
+    const baseline = DEMO_PROFILE.days[index];
+    if (!baseline) {
+      return;
+    }
+    setDays((prev) =>
+      prev.map((day, idx) =>
+        idx === index ? { ...baseline, meals: { ...baseline.meals } } : day
+      )
+    );
+  };
+
+  const selectedDay = days[selectedDayIndex] ?? days[0];
+
   return (
     <div className="flex min-h-screen flex-col bg-[#07090E] text-slate-100">
       <Header
@@ -107,9 +133,18 @@ export default function App() {
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
             isScanning={scannerState.isScanning}
+            selectedDay={selectedDay}
             onSelectSliceDepth={handleChangeSliceDepth}
           />
         </div>
+
+        <DailyInputPanel
+          days={days}
+          selectedDayIndex={selectedDayIndex}
+          onSelectDay={setSelectedDayIndex}
+          onUpdateDay={handleUpdateDay}
+          onResetDay={handleResetDay}
+        />
 
         <ModuleOverview />
 

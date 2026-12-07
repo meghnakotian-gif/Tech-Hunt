@@ -1,4 +1,5 @@
 import { useState, type MouseEvent } from 'react';
+import { DailyBiometricLog } from '../data/demoProfile';
 import {
   SCAN_LAYERS,
   SCAN_PLANES,
@@ -18,6 +19,7 @@ interface ScannerViewportProps {
   sliceDepthPercent: number;
   sliceSummary: AnatomicalSliceSummary;
   isScanning: boolean;
+  selectedDay: DailyBiometricLog;
   onSelectSliceDepth: (depth: number) => void;
 }
 
@@ -27,6 +29,7 @@ export function ScannerViewport({
   sliceDepthPercent,
   sliceSummary,
   isScanning,
+  selectedDay,
   onSelectSliceDepth,
 }: ScannerViewportProps) {
   const [pointerReading, setPointerReading] = useState<CrosshairReading | null>(null);
@@ -67,9 +70,9 @@ export function ScannerViewport({
             Digital Twin Scanner Stage
           </h1>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
-            <span>Main Area Placeholder</span>
+            <span>Day {selectedDay.dayNumber} · {selectedDay.dayLabel}</span>
             <span aria-hidden="true">·</span>
-            <span>Betathon 2026 Fitness Track</span>
+            <span className="text-slate-200">{selectedDay.profileTag}</span>
             <span aria-hidden="true">·</span>
             <span>{currentPlane.label} Plane</span>
             <span aria-hidden="true">·</span>
@@ -195,12 +198,12 @@ export function ScannerViewport({
         </div>
 
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Reference Frame</div>
+          <div className="text-xs text-slate-400">Selected Day Snapshot</div>
           <div className="mt-1 font-mono text-sm font-medium tabular-nums text-slate-100">
-            1750 mm · {currentPlane.axes.horizontal}
+            {selectedDay.sleepHours}h sleep · {selectedDay.steps.toLocaleString()} steps
           </div>
-          <p className="mt-0.5 text-xs leading-relaxed text-slate-400">
-            Placeholder digital twin scaffold ready for live wearable & posture streams.
+          <p className="mt-0.5 font-mono text-xs tabular-nums text-slate-400">
+            {selectedDay.workoutMinutes} min {selectedDay.workoutIntensity.toLowerCase()} · Stress {selectedDay.stressLevel}/10 · {selectedDay.hydrationLiters} L
           </p>
         </div>
       </div>

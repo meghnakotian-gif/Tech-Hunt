@@ -27,10 +27,10 @@ export function Header({ isScanning, onToggleScan }: HeaderProps) {
             Scanner
           </a>
           <a
-            href="#calibration"
+            href="#daily-log"
             className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
           >
-            Calibration
+            Daily Log
           </a>
           <a
             href="#modules"
