@@ -114,6 +114,59 @@ function isValidContext(value: unknown): value is TwinContextPayload {
   );
 }
 
+function isRetryableGeminiError(err: unknown): boolean {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  if (
+    rawMessage.includes('GEMINI_API_KEY is not configured') ||
+    rawMessage.includes('API_KEY_INVALID') ||
+    rawMessage.includes('PERMISSION_DENIED') ||
+    rawMessage.includes('INVALID_ARGUMENT') ||
+    rawMessage.includes('NOT_FOUND')
+  ) {
+    return false;
+  }
+  return (
+    rawMessage.includes('503') ||
+    rawMessage.includes('502') ||
+    rawMessage.includes('504') ||
+    rawMessage.includes('500') ||
+    rawMessage.includes('UNAVAILABLE') ||
+    rawMessage.includes('INTERNAL') ||
+    rawMessage.includes('DEADLINE_EXCEEDED') ||
+    rawMessage.includes('fetch failed') ||
+    rawMessage.includes('ECONNRESET') ||
+    rawMessage.includes('ETIMEDOUT') ||
+    rawMessage.includes('Empty response') ||
+    rawMessage.includes('Empty reply')
+  );
+}
+
+async function withGeminiRetry<T>(
+  operation: () => Promise<T>,
+  maxRetries = 2
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await operation();
+    } catch (err) {
+      lastError = err;
+      if (attempt < maxRetries && isRetryableGeminiError(err)) {
+        const delayMs = 500 * (attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
+}
+
+/**
+ * Map Gemini SDK errors to JSON-safe HTTP status codes.
+ * Intentionally avoids 403, 502, 503, and 504 because the preview reverse proxy
+ * intercepts those statuses and replaces JSON bodies with HTML pages.
+ */
 function formatGeminiError(err: unknown): { status: number; message: string } {
   const rawMessage = err instanceof Error ? err.message : String(err);
 
@@ -126,7 +179,7 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
     rawMessage.includes('403')
   ) {
     return {
-      status: 403,
+      status: 401,
       message:
         'The Gemini API rejected the configured key. Please verify your API key in Settings > Secrets.',
     };
@@ -135,12 +188,19 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
     return {
       status: 429,
       message:
-        'Gemini API quota limit reached. Please try again shortly or check your billing key in Settings > Secrets.',
+        'Gemini API quota limit reached. Please wait a moment or check your billing key in Settings > Secrets.',
+    };
+  }
+  if (rawMessage.includes('UNAVAILABLE') || rawMessage.includes('503')) {
+    return {
+      status: 500,
+      message:
+        'The Gemini service is momentarily busy. Please try again in a few seconds.',
     };
   }
 
   return {
-    status: 502,
+    status: 500,
     message: `Gemini request failed: ${rawMessage}`,
   };
 }
@@ -166,77 +226,78 @@ async function startServer() {
       const ai = createGeminiClient();
       const contextText = serializeTwinContext(context);
 
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: `Analyze this BodyVerse Twin snapshot and return a plain-language explanation and exactly 3 actionable suggestions:\n\n${contextText}`,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction:
-            'You are the educational fitness interpreter for BodyVerse Twin by Tech Hunt (Betathon 2026). ' +
-            'Use ONLY the provided engine scores, causal links, and daily habits. ' +
-            'Never invent biometrics, never diagnose medical conditions, and never prescribe clinical treatments. ' +
-            'Write a clear, concise plain-language explanation (2-4 sentences) referencing specific numbers from the data, ' +
-            'followed by exactly 3 practical, non-medical lifestyle suggestions targeting the biggest negative causal links or lowest scores.',
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              explanation: {
-                type: Type.STRING,
-                description:
-                  'Plain-language 2-4 sentence explanation grounded strictly in the provided scores and causal links.',
-              },
-              suggestions: {
-                type: Type.ARRAY,
-                description: 'Exactly 3 actionable, educational fitness lifestyle suggestions.',
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: {
-                      type: Type.STRING,
-                      description: 'Short imperative title (3-6 words).',
+      const parsed = await withGeminiRetry(async () => {
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `Analyze this BodyVerse Twin snapshot and return a plain-language explanation and exactly 3 actionable suggestions:\n\n${contextText}`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You are the educational fitness interpreter for BodyVerse Twin by Tech Hunt (Betathon 2026). ' +
+              'Use ONLY the provided engine scores, causal links, and daily habits. ' +
+              'Never invent biometrics, never diagnose medical conditions, and never prescribe clinical treatments. ' +
+              'Write a clear, concise plain-language explanation (2-4 sentences) referencing specific numbers from the data, ' +
+              'followed by exactly 3 practical, non-medical lifestyle suggestions targeting the biggest negative causal links or lowest scores.',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                explanation: {
+                  type: Type.STRING,
+                  description:
+                    'Plain-language 2-4 sentence explanation grounded strictly in the provided scores and causal links.',
+                },
+                suggestions: {
+                  type: Type.ARRAY,
+                  description: 'Exactly 3 actionable, educational fitness lifestyle suggestions.',
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: {
+                        type: Type.STRING,
+                        description: 'Short imperative title (3-6 words).',
+                      },
+                      targetSystem: {
+                        type: Type.STRING,
+                        description:
+                          'Primary affected body system (Neural, Cardio, Respiratory, Muscular, Skeletal, or Digestive).',
+                      },
+                      action: {
+                        type: Type.STRING,
+                        description:
+                          'One concise, concrete, non-medical lifestyle action tied directly to the day data.',
+                      },
                     },
-                    targetSystem: {
-                      type: Type.STRING,
-                      description:
-                        'Primary affected body system (Neural, Cardio, Respiratory, Muscular, Skeletal, or Digestive).',
-                    },
-                    action: {
-                      type: Type.STRING,
-                      description:
-                        'One concise, concrete, non-medical lifestyle action tied directly to the day data.',
-                    },
+                    required: ['title', 'targetSystem', 'action'],
                   },
-                  required: ['title', 'targetSystem', 'action'],
                 },
               },
+              required: ['explanation', 'suggestions'],
             },
-            required: ['explanation', 'suggestions'],
           },
-        },
+        });
+
+        const rawText = (response.text ?? '')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+        if (!rawText) {
+          throw new Error('Empty response received from Gemini.');
+        }
+
+        return JSON.parse(rawText) as {
+          explanation?: string;
+          suggestions?: Array<{
+            title: string;
+            targetSystem: string;
+            action: string;
+          }>;
+        };
       });
 
-      const rawText = (response.text ?? '')
-        .trim()
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/\s*```$/i, '')
-        .trim();
-      if (!rawText) {
-        res.status(502).json({ error: 'Empty response received from Gemini.' });
-        return;
-      }
-
-      const parsed = JSON.parse(rawText) as {
-        explanation?: string;
-        suggestions?: Array<{
-          title: string;
-          targetSystem: string;
-          action: string;
-        }>;
-      };
-
-      res.json({
+      res.type('application/json').json({
         explanation: parsed.explanation ?? '',
         suggestions: Array.isArray(parsed.suggestions)
           ? parsed.suggestions.slice(0, 3)
@@ -244,7 +305,9 @@ async function startServer() {
       });
     } catch (err) {
       const formatted = formatGeminiError(err);
-      res.status(formatted.status).json({ error: formatted.message });
+      res.status(formatted.status).type('application/json').json({
+        error: formatted.message,
+      });
     }
   });
 
@@ -294,32 +357,36 @@ async function startServer() {
         },
       ];
 
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          systemInstruction:
-            'You are the grounded Q&A assistant for BodyVerse Twin by Tech Hunt (Betathon 2026 Fitness Track). ' +
-            'You MUST answer strictly and exclusively from the twin data below. ' +
-            'Cite the exact numbers, scores, and causal links present in the data. ' +
-            'If a question asks about information not in this data (such as medical diagnoses, blood tests, medications, injuries, or unlogged habits), ' +
-            'clearly say that the current day’s BodyVerse Twin data does not include that information and stick only to what is logged. ' +
-            'Keep answers plain-language, direct, and concise (2-5 sentences). Never give clinical medical advice.\n\n' +
-            `CURRENT DAY ENGINE DATA:\n${contextText}`,
-        },
+      const reply = await withGeminiRetry(async () => {
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You are the grounded Q&A assistant for BodyVerse Twin by Tech Hunt (Betathon 2026 Fitness Track). ' +
+              'You MUST answer strictly and exclusively from the twin data below. ' +
+              'Cite the exact numbers, scores, and causal links present in the data. ' +
+              'If a question asks about information not in this data (such as medical diagnoses, blood tests, medications, injuries, or unlogged habits), ' +
+              'clearly say that the current day’s BodyVerse Twin data does not include that information and stick only to what is logged. ' +
+              'Keep answers plain-language, direct, and concise (2-5 sentences). Never give clinical medical advice.\n\n' +
+              `CURRENT DAY ENGINE DATA:\n${contextText}`,
+          },
+        });
+
+        const text = (response.text ?? '').trim();
+        if (!text) {
+          throw new Error('Empty reply received from Gemini.');
+        }
+        return text;
       });
 
-      const reply = (response.text ?? '').trim();
-      if (!reply) {
-        res.status(502).json({ error: 'Empty reply received from Gemini.' });
-        return;
-      }
-
-      res.json({ reply });
+      res.type('application/json').json({ reply });
     } catch (err) {
       const formatted = formatGeminiError(err);
-      res.status(formatted.status).json({ error: formatted.message });
+      res.status(formatted.status).type('application/json').json({
+        error: formatted.message,
+      });
     }
   });
 

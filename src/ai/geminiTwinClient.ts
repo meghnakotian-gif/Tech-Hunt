@@ -114,7 +114,8 @@ async function parseErrorMessage(response: Response): Promise<string> {
 async function postTwinApi<T>(
   endpoint: string,
   payload: unknown,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  retryOnHtml = true
 ): Promise<T> {
   let response: Response;
   try {
@@ -141,8 +142,14 @@ async function postTwinApi<T>(
   }
 
   if (!isJsonContentType(response)) {
+    if (retryOnHtml && !signal?.aborted) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      if (!signal?.aborted) {
+        return postTwinApi<T>(endpoint, payload, signal, false);
+      }
+    }
     throw new Error(
-      'The AI service returned an unexpected page instead of JSON data. Please refresh the app so the backend API is connected, then try again.'
+      'The AI service returned an HTML page instead of JSON. Please reload the preview and try again.'
     );
   }
 
