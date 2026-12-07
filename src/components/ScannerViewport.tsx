@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -273,6 +274,8 @@ export function ScannerViewport({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const crosshairXRef = useRef<HTMLElement | null>(null);
   const crosshairYRef = useRef<HTMLElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const categoryHoverTimerRef = useRef<number | null>(null);
 
   const [hoveredCategory, setHoveredCategory] = useState<LifestyleCategory | null>(null);
   const [lockedCategory, setLockedCategory] = useState<LifestyleCategory | null>(null);
@@ -283,6 +286,25 @@ export function ScannerViewport({
     systemsLeft: {},
     systemsRight: {},
   });
+
+  // Debounce lifestyle card hover by 80ms to match zone hover stability
+  const handleHoverCategory = useCallback((next: LifestyleCategory | null) => {
+    if (categoryHoverTimerRef.current !== null) {
+      window.clearTimeout(categoryHoverTimerRef.current);
+    }
+    categoryHoverTimerRef.current = window.setTimeout(() => {
+      categoryHoverTimerRef.current = null;
+      setHoveredCategory((prev) => (prev === next ? prev : next));
+    }, 80);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (categoryHoverTimerRef.current !== null) {
+        window.clearTimeout(categoryHoverTimerRef.current);
+      }
+    };
+  }, []);
 
   const lifestyleCards = useMemo(() => buildLifestyleCards(selectedDay), [selectedDay]);
   const cardSideByCategory = useMemo(() => {
@@ -497,13 +519,15 @@ export function ScannerViewport({
   const inspectedScore = focusedSystem ? scores[focusedSystem] : null;
   const inspectedTone =
     inspectedScore !== null ? getScoreVisualTone(inspectedScore) : null;
+  const hoveredTone =
+    hoveredSystem !== null ? getScoreVisualTone(scores[hoveredSystem]) : null;
   const topCausalLink = focusedSystem
     ? causalLinks.find((link) => link.system === focusedSystem) ?? null
     : activeCategory
       ? causalLinks.find((link) => link.category === activeCategory) ?? null
       : causalLinks[0] ?? null;
 
-  // Imperative crosshair update via refs & CSS custom properties — zero React state updates!
+  // Imperative crosshair & 16px-offset tooltip positioning via refs/CSS vars — zero React state updates!
   const handleMouseMove = useCallback((event: MouseEvent<HTMLDivElement>) => {
     const stageEl = stageRef.current;
     if (!stageEl) {
@@ -530,6 +554,22 @@ export function ScannerViewport({
     if (crosshairYRef.current) {
       crosshairYRef.current.textContent = `${reading.verticalMm} mm`;
     }
+
+    // Offset floating hover label 16px from pointer via CSS variables so React re-renders never reset it
+    const tooltipEl = tooltipRef.current;
+    const tipW = tooltipEl?.offsetWidth || 128;
+    const tipH = tooltipEl?.offsetHeight || 28;
+    const offset = 16;
+    const tx =
+      relX + offset + tipW > rect.width - 8
+        ? Math.max(8, relX - offset - tipW)
+        : relX + offset;
+    const ty =
+      relY + offset + tipH > rect.height - 8
+        ? Math.max(8, relY - offset - tipH)
+        : relY + offset;
+    stageEl.style.setProperty('--tooltip-x', `${Math.round(tx)}px`);
+    stageEl.style.setProperty('--tooltip-y', `${Math.round(ty)}px`);
   }, []);
 
   const handleMouseLeave = useCallback(() => {
@@ -581,15 +621,15 @@ export function ScannerViewport({
           e.stopPropagation();
           setLockedCategory((prev) => (prev === card.category ? null : card.category));
         }}
-        onMouseEnter={() => setHoveredCategory(card.category)}
-        onMouseLeave={() => setHoveredCategory(null)}
+        onMouseEnter={() => handleHoverCategory(card.category)}
+        onMouseLeave={() => handleHoverCategory(null)}
         aria-pressed={lockedCategory === card.category}
-        className={`relative z-20 flex h-[96px] w-full shrink-0 flex-col justify-between overflow-hidden rounded-md border px-3.5 py-2.5 text-left transition-colors transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+        className={`relative z-20 box-border flex h-[96px] w-full shrink-0 flex-col justify-between overflow-hidden rounded-md border bg-[#0B0F19] px-3.5 py-2.5 text-left transition-[border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer md:w-[188px] xl:w-[206px] ${
           isCardActive
-            ? 'border-cyan-400/70 bg-[#0F1624] opacity-100'
+            ? 'border-cyan-400/80 opacity-100'
             : isCardDimmed
-              ? 'border-slate-800/80 bg-[#0B0F19]/85 opacity-45 hover:opacity-85'
-              : 'border-slate-800 bg-[#0B0F19]/95 opacity-100 hover:border-slate-700'
+              ? 'border-slate-800 opacity-45 hover:opacity-85'
+              : 'border-slate-800 opacity-100 hover:border-slate-700'
         }`}
       >
         {/* Static connector anchor port on the edge facing the human body */}
@@ -777,8 +817,40 @@ export function ScannerViewport({
           activeCategory={activeCategory}
         />
 
-        {/* Top HUD Status Bar inside stage (fixed height to prevent layout shifts) */}
-        <div className="relative z-20 flex min-h-[28px] flex-wrap items-center justify-between gap-3 pb-3">
+        {/* Separate pointer-events-none floating hover tooltip layer, offset 16px from pointer */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
+        >
+          <div
+            ref={tooltipRef}
+            className="scanner-hover-tooltip pointer-events-none absolute left-0 top-0 rounded border bg-[#07090E]/95 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shadow-lg transition-opacity duration-150"
+            style={{
+              opacity: hoveredSystem !== null && hoveredTone ? 1 : 0,
+              borderColor: hoveredTone?.outlineStroke ?? '#334155',
+              willChange: 'transform, opacity',
+              transform:
+                'translate3d(var(--tooltip-x, -999px), var(--tooltip-y, -999px), 0)',
+            }}
+          >
+            {hoveredSystem !== null && hoveredTone && (
+              <span className="flex items-center gap-1.5">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${hoveredTone.dotClass}`}
+                />
+                <span className="text-slate-100">
+                  {BODY_SYSTEM_LABELS[hoveredSystem]}
+                </span>
+                <span className={hoveredTone.textClass}>
+                  {scores[hoveredSystem]}
+                </span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Top HUD Legend + Reserved Fixed-Height Status Bar (swapping text never moves layout) */}
+        <div className="relative z-20 flex flex-col gap-2 pb-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-400">
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="h-2 w-2 rounded-xs bg-emerald-400" aria-hidden="true" />
@@ -794,16 +866,29 @@ export function ScannerViewport({
             </span>
           </div>
 
-          <div className="h-5 font-mono text-xs leading-5 tabular-nums whitespace-nowrap text-right">
-            {focusedSystem && inspectedTone && inspectedScore !== null ? (
-              <span className={inspectedTone.textClass}>
-                {BODY_SYSTEM_LABELS[focusedSystem]}: {inspectedScore} / 100 · {inspectedTone.label}
-              </span>
-            ) : (
-              <span className="text-slate-400">
-                Click a body layer or lifestyle card to highlight paths
-              </span>
-            )}
+          <div className="relative h-6 w-full shrink-0 overflow-hidden rounded border border-slate-800/70 bg-[#07090E]/80 px-2.5 font-mono text-xs leading-6 tabular-nums">
+            <div
+              className="absolute inset-x-2.5 inset-y-0 flex items-center truncate text-slate-400 transition-opacity duration-150"
+              style={{
+                opacity: focusedSystem ? 0 : 1,
+                willChange: 'opacity',
+              }}
+            >
+              Click a body layer or lifestyle card to highlight causal paths
+            </div>
+            <div
+              className="absolute inset-x-2.5 inset-y-0 flex items-center truncate transition-opacity duration-150"
+              style={{
+                opacity: focusedSystem ? 1 : 0,
+                willChange: 'opacity',
+              }}
+            >
+              {focusedSystem && inspectedTone && inspectedScore !== null && (
+                <span className={inspectedTone.textClass}>
+                  {BODY_SYSTEM_LABELS[focusedSystem]}: {inspectedScore} / 100 · {inspectedTone.label}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 

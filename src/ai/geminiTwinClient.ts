@@ -82,58 +82,126 @@ export function buildTwinContextPayload(
   };
 }
 
+function isJsonContentType(response: Response): boolean {
+  const contentType = response.headers.get('content-type') ?? '';
+  return contentType.toLowerCase().includes('application/json');
+}
+
 async function parseErrorMessage(response: Response): Promise<string> {
-  try {
-    const data = (await response.json()) as { error?: string };
-    if (data.error) {
-      return data.error;
+  if (isJsonContentType(response)) {
+    try {
+      const data = (await response.json()) as { error?: string };
+      if (typeof data.error === 'string' && data.error.trim()) {
+        return data.error.trim();
+      }
+    } catch {
+      // Fall through to status-based friendly message below
     }
-  } catch {
-    // Fallback to HTTP status text below
   }
-  return `Request failed with status ${response.status}.`;
+
+  if (response.status === 404) {
+    return 'The AI endpoint could not be reached. Please reload the page and try again.';
+  }
+  if (response.status === 429) {
+    return 'AI request limit reached. Please wait a moment and try again.';
+  }
+  if (response.status >= 500) {
+    return 'The AI service encountered a temporary server error. Please try again shortly.';
+  }
+  return `Unable to complete the AI request (HTTP ${response.status}). Please try again.`;
+}
+
+async function postTwinApi<T>(
+  endpoint: string,
+  payload: unknown,
+  signal?: AbortSignal
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new Error(
+      'Could not reach the AI service. Please check your connection and try again.'
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+
+  if (!isJsonContentType(response)) {
+    throw new Error(
+      'The AI service returned an unexpected page instead of JSON data. Please refresh the app so the backend API is connected, then try again.'
+    );
+  }
+
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new Error(
+      'Received an unreadable response from the AI service. Please try again.'
+    );
+  }
 }
 
 export async function requestTwinExplanation(
   context: TwinContextPayload,
   signal?: AbortSignal
 ): Promise<TwinExplanationResult> {
-  const response = await fetch('/api/twin/explain', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ context }),
-    signal,
-  });
+  const data = await postTwinApi<Partial<TwinExplanationResult>>(
+    '/api/twin/explain',
+    { context },
+    signal
+  );
 
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
+  const explanation =
+    typeof data.explanation === 'string' ? data.explanation.trim() : '';
+  const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+
+  if (!explanation) {
+    throw new Error(
+      'The AI service returned an empty summary. Please try again.'
+    );
   }
 
-  return (await response.json()) as TwinExplanationResult;
+  return {
+    explanation,
+    suggestions,
+  };
 }
 
 export async function sendTwinChatMessage(
   message: string,
   history: TwinChatMessage[],
-  context: TwinContextPayload
+  context: TwinContextPayload,
+  signal?: AbortSignal
 ): Promise<string> {
-  const response = await fetch('/api/twin/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const data = await postTwinApi<{ reply?: unknown }>(
+    '/api/twin/chat',
+    {
       message,
       history: history.map((turn) => ({ role: turn.role, text: turn.text })),
       context,
-    }),
-  });
+    },
+    signal
+  );
 
-  if (!response.ok) {
-    throw new Error(await parseErrorMessage(response));
+  const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
+  if (!reply) {
+    throw new Error(
+      'The AI service returned an empty reply. Please try asking again.'
+    );
   }
-
-  const data = (await response.json()) as { reply?: string };
-  if (!data.reply) {
-    throw new Error('Empty reply received from Gemini.');
-  }
-  return data.reply;
+  return reply;
 }

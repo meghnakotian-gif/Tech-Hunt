@@ -40,46 +40,40 @@
 @keyframes body-system-pulse {
   0%,
   100% {
-    opacity: 0.78;
-    transform: scale(0.988);
+    opacity: 0.74;
+    transform: translateZ(0);
   }
   50% {
     opacity: 1;
-    transform: scale(1.016);
+    transform: translateZ(0);
   }
 }
 
 @keyframes body-strained-pulse {
   0%,
   100% {
-    opacity: 0.76;
-    transform: scale(0.982);
+    opacity: 0.7;
+    transform: translateZ(0);
   }
   50% {
     opacity: 1;
-    transform: scale(1.028);
+    transform: translateZ(0);
   }
 }
 
 .system-layer-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
   will-change: transform, opacity;
   animation: body-system-pulse 3.2s ease-in-out infinite;
 }
 
 .system-layer-strained-pulse {
-  transform-box: fill-box;
-  transform-origin: center;
   will-change: transform, opacity;
   animation: body-strained-pulse 2.9s ease-in-out infinite;
 }
 
 .system-glow-layer {
-  will-change: opacity, transform;
-  transition:
-    opacity 240ms cubic-bezier(0.4, 0, 0.2, 1),
-    transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: opacity;
+  transition: opacity 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .hologram-blend-mask {
@@ -162,6 +156,10 @@
 
 .scanner-stage[data-probing="false"] .crosshair-readout-idle {
   opacity: 1;
+}
+
+.scanner-stage[data-probing="false"] .scanner-hover-tooltip {
+  opacity: 0 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

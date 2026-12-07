@@ -38,6 +38,8 @@ export function TwinAdvisorPanel({
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const explainAbortRef = useRef<AbortController | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
 
   const contextPayload = useMemo(
     () => buildTwinContextPayload(selectedDay, evaluation, isWhatIfActive),
@@ -58,11 +60,23 @@ export function TwinAdvisorPanel({
   const isStale =
     analyzedSignature !== null && analyzedSignature !== currentSignature;
 
-  // Reset chat thread cleanly when switching days so answers stay scoped to the selected day
+  // Reset chat thread and cancel in-flight requests when switching days so answers stay scoped to the selected day
   useEffect(() => {
+    explainAbortRef.current?.abort();
+    chatAbortRef.current?.abort();
     setMessages([]);
     setChatError(null);
+    setExplainError(null);
+    setIsSending(false);
+    setIsExplaining(false);
   }, [selectedDay.id]);
+
+  useEffect(() => {
+    return () => {
+      explainAbortRef.current?.abort();
+      chatAbortRef.current?.abort();
+    };
+  }, []);
 
   // Keep latest chat turn scrolled into view
   useEffect(() => {
@@ -73,19 +87,35 @@ export function TwinAdvisorPanel({
   }, [messages, isSending]);
 
   const handleGenerateExplanation = async () => {
+    explainAbortRef.current?.abort();
+    const controller = new AbortController();
+    explainAbortRef.current = controller;
+
     setIsExplaining(true);
     setExplainError(null);
 
     try {
-      const result = await requestTwinExplanation(contextPayload);
-      setExplanationResult(result);
-      setAnalyzedSignature(currentSignature);
+      const result = await requestTwinExplanation(
+        contextPayload,
+        controller.signal
+      );
+      if (!controller.signal.aborted) {
+        setExplanationResult(result);
+        setAnalyzedSignature(currentSignature);
+      }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       setExplainError(
-        err instanceof Error ? err.message : 'Unable to generate explanation.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to generate explanation right now. Please try again.'
       );
     } finally {
-      setIsExplaining(false);
+      if (!controller.signal.aborted) {
+        setIsExplaining(false);
+      }
     }
   };
 
@@ -95,32 +125,50 @@ export function TwinAdvisorPanel({
       return;
     }
 
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
     const userMsg: TwinChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
       text: question,
     };
 
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
+    const previousHistory = messages;
+    setMessages([...previousHistory, userMsg]);
     setInputText('');
     setIsSending(true);
     setChatError(null);
 
     try {
-      const reply = await sendTwinChatMessage(question, messages, contextPayload);
-      const modelMsg: TwinChatMessage = {
-        id: `model-${Date.now()}`,
-        role: 'model',
-        text: reply,
-      };
-      setMessages((prev) => [...prev, modelMsg]);
+      const reply = await sendTwinChatMessage(
+        question,
+        previousHistory,
+        contextPayload,
+        controller.signal
+      );
+      if (!controller.signal.aborted) {
+        const modelMsg: TwinChatMessage = {
+          id: `model-${Date.now()}`,
+          role: 'model',
+          text: reply,
+        };
+        setMessages((prev) => [...prev, modelMsg]);
+      }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       setChatError(
-        err instanceof Error ? err.message : 'Unable to get an answer right now.'
+        err instanceof Error
+          ? err.message
+          : 'Unable to get an answer right now. Please try again.'
       );
     } finally {
-      setIsSending(false);
+      if (!controller.signal.aborted) {
+        setIsSending(false);
+      }
     }
   };
 

@@ -31,7 +31,7 @@ export function getScoreVisualTone(score: number): ScoreVisualTone {
       fill: 'rgba(16, 185, 129, 0.42)',
       glowColor: '#10B981',
       ambientOpacity: 0.46,
-      activeOpacity: 0.78,
+      activeOpacity: 0.82,
       textClass: 'text-emerald-400',
       dotClass: 'bg-emerald-400',
     };
@@ -45,7 +45,7 @@ export function getScoreVisualTone(score: number): ScoreVisualTone {
       fill: 'rgba(245, 158, 11, 0.45)',
       glowColor: '#F59E0B',
       ambientOpacity: 0.5,
-      activeOpacity: 0.82,
+      activeOpacity: 0.86,
       textClass: 'text-amber-400',
       dotClass: 'bg-amber-400',
     };
@@ -58,7 +58,7 @@ export function getScoreVisualTone(score: number): ScoreVisualTone {
     fill: 'rgba(251, 55, 101, 0.56)',
     glowColor: '#FB3765',
     ambientOpacity: 0.64,
-    activeOpacity: 0.92,
+    activeOpacity: 0.94,
     textClass: 'text-rose-400 drop-shadow-[0_0_8px_rgba(251,55,101,0.45)]',
     dotClass: 'bg-rose-400',
   };
@@ -137,48 +137,46 @@ const ZONE_CALLOUTS: Record<BodySystemId, ZoneCalloutSpec> = {
 interface OrganGlowLayerProps {
   opacity: number;
   haloOpacity: number;
-  isEmphasized: boolean;
   isStrained: boolean;
   animationDelay: string;
   shapes: ReactNode;
 }
 
 /**
- * Renders a static-blurred organ glow whose focus boost and ~3s pulse are driven
- * purely by GPU-composited CSS transform and opacity (never swapping SVG filters).
+ * Purely visual organ glow overlay (pointer-events: none).
+ * Never changes size, scale, or position on hover — highlights solely through
+ * GPU-composited opacity and static blurred glow intensity.
  */
 function OrganGlowLayer({
   opacity,
   haloOpacity,
-  isEmphasized,
   isStrained,
   animationDelay,
   shapes,
 }: OrganGlowLayerProps) {
   return (
     <g
-      className="system-glow-layer"
+      className="system-glow-layer pointer-events-none"
       style={{
         opacity,
         mixBlendMode: 'screen',
-        transform: isEmphasized ? 'scale(1.02)' : 'scale(1)',
-        transformBox: 'fill-box',
-        transformOrigin: 'center',
       }}
     >
-      {/* Wider static halo boosted purely by CSS opacity on selection or strained state */}
+      {/* Static wider halo whose opacity rises on hover/selection or strained state */}
       <g
-        className="system-glow-layer"
+        className="system-glow-layer pointer-events-none"
         style={{ opacity: haloOpacity }}
         filter="url(#zone-glow-halo)"
       >
         {shapes}
       </g>
 
-      {/* Core soft blurred organ shape with calm ~3s transform/opacity pulse */}
+      {/* Core soft blurred organ shape with calm ~3s opacity-only pulse */}
       <g
         className={
-          isStrained ? 'system-layer-strained-pulse' : 'system-layer-pulse'
+          isStrained
+            ? 'system-layer-strained-pulse pointer-events-none'
+            : 'system-layer-pulse pointer-events-none'
         }
         style={{ animationDelay }}
         filter="url(#zone-glow-core)"
@@ -239,9 +237,9 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
   const getHaloOpacity = (system: BodySystemId, tone: ScoreVisualTone): number => {
     const emphasized = isEmphasized(system);
     if (tone.isStrained) {
-      return emphasized ? 0.82 : 0.48;
+      return emphasized ? 0.85 : 0.48;
     }
-    return emphasized ? 0.56 : 0;
+    return emphasized ? 0.6 : 0;
   };
 
   const skeletalTone = getScoreVisualTone(scores.skeletal);
@@ -251,8 +249,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
   const digestiveTone = getScoreVisualTone(scores.digestive);
   const neuralTone = getScoreVisualTone(scores.neural);
 
-  const labelSystem: BodySystemId | null =
-    selectedSystem !== 'all' ? selectedSystem : hoveredSystem;
+  // Hover tooltips render in the separate pointer-offset HTML overlay layer;
+  // keep the static non-interactive callout only when a system is locked/selected without active hover.
+  const staticSelectedLabelSystem: BodySystemId | null =
+    selectedSystem !== 'all' && hoveredSystem === null ? selectedSystem : null;
 
   return (
     <div className="relative aspect-[2/3] h-[360px] shrink-0 select-none sm:h-[440px]">
@@ -267,10 +267,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
         />
       )}
 
-      {/* Soft Organ-Shaped Glow Overlays + Selected Outline & Label (2:3 -> 320x480) */}
+      {/* SVG container itself is pointer-events: none; ONLY the static transparent hit areas capture events */}
       <svg
         viewBox="0 0 320 480"
-        className="absolute inset-0 h-full w-full overflow-visible"
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
         role="img"
         aria-label="Interactive human body digital twin with six clickable physiological system zones"
       >
@@ -294,40 +294,24 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             stroke="#22D3EE"
             strokeWidth="1.4"
             strokeOpacity="0.6"
+            className="pointer-events-none"
           />
         )}
 
-        {/* ZONE 1: SPINE & PELVIS (SKELETAL SYSTEM) */}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected(BodySystemId.Skeletal)}
-          aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Skeletal]} system, score ${scores.skeletal} out of 100, ${skeletalTone.label}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLayerToggle(BodySystemId.Skeletal);
-          }}
-          onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Skeletal)}
-          onMouseEnter={() => onHoverSystem(BodySystemId.Skeletal)}
-          onMouseLeave={() => onHoverSystem(null)}
-          className="cursor-pointer focus:outline-none"
-        >
+        {/* ===================================================================== */}
+        {/* LAYER A: PURELY VISUAL GLOW + OUTLINE OVERLAY (pointer-events: none)  */}
+        {/* Zero scale/size/position changes on hover — opacity & glow only       */}
+        {/* ===================================================================== */}
+        <g aria-hidden="true" className="pointer-events-none">
+          {/* Skeletal Glow + Outline */}
           <OrganGlowLayer
             opacity={getZoneOpacity(BodySystemId.Skeletal, skeletalTone)}
             haloOpacity={getHaloOpacity(BodySystemId.Skeletal, skeletalTone)}
-            isEmphasized={isEmphasized(BodySystemId.Skeletal)}
             isStrained={skeletalTone.isStrained}
             animationDelay="0s"
             shapes={
               <>
-                <rect
-                  x="153"
-                  y="84"
-                  width="14"
-                  height="156"
-                  rx="7"
-                  fill={skeletalTone.glowColor}
-                />
+                <rect x="153" y="84" width="14" height="156" rx="7" fill={skeletalTone.glowColor} />
                 <path
                   d="M124 226 C130 248 145 258 160 258 C175 258 190 248 196 226 L184 218 L160 230 L136 218 Z"
                   fill={skeletalTone.glowColor}
@@ -335,8 +319,6 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               </>
             }
           />
-
-          {/* Thin crisp outline when selected or hovered */}
           <g
             fill="none"
             stroke={skeletalTone.outlineStroke}
@@ -348,29 +330,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             <path d="M124 226 C130 248 145 258 160 258 C175 258 190 248 196 226 L184 218 L160 230 L136 218 Z" />
           </g>
 
-          {/* Clickable hit target */}
-          <path d="M150 82 L170 82 L170 220 L198 220 L198 262 L122 262 L122 220 L150 220 Z" fill="transparent" />
-        </g>
-
-        {/* ZONE 2: MUSCLES (MUSCULAR SYSTEM — shoulders, arms, thighs, calves) */}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected(BodySystemId.Muscular)}
-          aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Muscular]} system, score ${scores.muscular} out of 100, ${muscularTone.label}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLayerToggle(BodySystemId.Muscular);
-          }}
-          onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Muscular)}
-          onMouseEnter={() => onHoverSystem(BodySystemId.Muscular)}
-          onMouseLeave={() => onHoverSystem(null)}
-          className="cursor-pointer focus:outline-none"
-        >
+          {/* Muscular Glow + Outline */}
           <OrganGlowLayer
             opacity={getZoneOpacity(BodySystemId.Muscular, muscularTone)}
             haloOpacity={getHaloOpacity(BodySystemId.Muscular, muscularTone)}
-            isEmphasized={isEmphasized(BodySystemId.Muscular)}
             isStrained={muscularTone.isStrained}
             animationDelay="0.5s"
             shapes={
@@ -386,8 +349,6 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               </>
             }
           />
-
-          {/* Thin crisp outline when selected or hovered */}
           <g
             fill="none"
             stroke={muscularTone.outlineStroke}
@@ -405,34 +366,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             <ellipse cx="186" cy="390" rx="10" ry="27" />
           </g>
 
-          {/* Clickable hit targets on limbs & thighs */}
-          <g fill="transparent">
-            <ellipse cx="104" cy="150" rx="20" ry="52" transform="rotate(15 104 150)" />
-            <ellipse cx="216" cy="150" rx="20" ry="52" transform="rotate(-15 216 150)" />
-            <ellipse cx="134" cy="338" rx="20" ry="86" />
-            <ellipse cx="186" cy="338" rx="20" ry="86" />
-          </g>
-        </g>
-
-        {/* ZONE 3: LUNGS (RESPIRATORY SYSTEM) */}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected(BodySystemId.Respiratory)}
-          aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Respiratory]} system, score ${scores.respiratory} out of 100, ${respiratoryTone.label}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLayerToggle(BodySystemId.Respiratory);
-          }}
-          onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Respiratory)}
-          onMouseEnter={() => onHoverSystem(BodySystemId.Respiratory)}
-          onMouseLeave={() => onHoverSystem(null)}
-          className="cursor-pointer focus:outline-none"
-        >
+          {/* Respiratory Glow + Outline */}
           <OrganGlowLayer
             opacity={getZoneOpacity(BodySystemId.Respiratory, respiratoryTone)}
             haloOpacity={getHaloOpacity(BodySystemId.Respiratory, respiratoryTone)}
-            isEmphasized={isEmphasized(BodySystemId.Respiratory)}
             isStrained={respiratoryTone.isStrained}
             animationDelay="1.0s"
             shapes={
@@ -448,8 +385,6 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               </>
             }
           />
-
-          {/* Thin crisp lung outline when selected or hovered */}
           <g
             fill="none"
             stroke={respiratoryTone.outlineStroke}
@@ -461,29 +396,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             <path d="M166 104 C184 105 195 122 194 142 C193 156 184 164 171 159 C165 156 164 146 164 134 Z" />
           </g>
 
-          {/* Clickable hit target */}
-          <rect x="122" y="102" width="76" height="62" rx="18" fill="transparent" />
-        </g>
-
-        {/* ZONE 4: HEART (CARDIOVASCULAR SYSTEM) */}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected(BodySystemId.Cardio)}
-          aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Cardio]} system, score ${scores.cardio} out of 100, ${cardioTone.label}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLayerToggle(BodySystemId.Cardio);
-          }}
-          onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Cardio)}
-          onMouseEnter={() => onHoverSystem(BodySystemId.Cardio)}
-          onMouseLeave={() => onHoverSystem(null)}
-          className="cursor-pointer focus:outline-none"
-        >
+          {/* Cardio Glow + Outline */}
           <OrganGlowLayer
             opacity={getZoneOpacity(BodySystemId.Cardio, cardioTone)}
             haloOpacity={getHaloOpacity(BodySystemId.Cardio, cardioTone)}
-            isEmphasized={isEmphasized(BodySystemId.Cardio)}
             isStrained={cardioTone.isStrained}
             animationDelay="1.5s"
             shapes={
@@ -493,8 +409,6 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               />
             }
           />
-
-          {/* Thin crisp cardiac outline when selected or hovered */}
           <path
             d="M164 117 C173 111 182 120 179 134 C176 146 165 153 160 156 C154 150 147 140 149 128 C151 119 159 114 164 117 Z"
             fill="none"
@@ -504,29 +418,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             style={{ opacity: isEmphasized(BodySystemId.Cardio) ? 0.98 : 0 }}
           />
 
-          {/* Generous heart click target */}
-          <circle cx="164" cy="134" r="20" fill="transparent" />
-        </g>
-
-        {/* ZONE 5: ABDOMEN (DIGESTIVE SYSTEM — liver, stomach, intestines) */}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected(BodySystemId.Digestive)}
-          aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Digestive]} system, score ${scores.digestive} out of 100, ${digestiveTone.label}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLayerToggle(BodySystemId.Digestive);
-          }}
-          onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Digestive)}
-          onMouseEnter={() => onHoverSystem(BodySystemId.Digestive)}
-          onMouseLeave={() => onHoverSystem(null)}
-          className="cursor-pointer focus:outline-none"
-        >
+          {/* Digestive Glow + Outline */}
           <OrganGlowLayer
             opacity={getZoneOpacity(BodySystemId.Digestive, digestiveTone)}
             haloOpacity={getHaloOpacity(BodySystemId.Digestive, digestiveTone)}
-            isEmphasized={isEmphasized(BodySystemId.Digestive)}
             isStrained={digestiveTone.isStrained}
             animationDelay="2.0s"
             shapes={
@@ -536,8 +431,6 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               />
             }
           />
-
-          {/* Thin crisp abdominal contour when selected or hovered */}
           <path
             d="M132 162 C144 152 178 154 186 168 C191 182 190 214 178 224 C168 231 152 231 142 224 C130 214 128 182 132 162 Z"
             fill="none"
@@ -547,29 +440,10 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             style={{ opacity: isEmphasized(BodySystemId.Digestive) ? 0.95 : 0 }}
           />
 
-          {/* Generous abdominal hit area */}
-          <rect x="128" y="154" width="64" height="78" rx="16" fill="transparent" />
-        </g>
-
-        {/* ZONE 6: BRAIN (NEURAL SYSTEM) */}
-        <g
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected(BodySystemId.Neural)}
-          aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Neural]} system, score ${scores.neural} out of 100, ${neuralTone.label}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            handleLayerToggle(BodySystemId.Neural);
-          }}
-          onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Neural)}
-          onMouseEnter={() => onHoverSystem(BodySystemId.Neural)}
-          onMouseLeave={() => onHoverSystem(null)}
-          className="cursor-pointer focus:outline-none"
-        >
+          {/* Neural Glow + Outline */}
           <OrganGlowLayer
             opacity={getZoneOpacity(BodySystemId.Neural, neuralTone)}
             haloOpacity={getHaloOpacity(BodySystemId.Neural, neuralTone)}
-            isEmphasized={isEmphasized(BodySystemId.Neural)}
             isStrained={neuralTone.isStrained}
             animationDelay="2.5s"
             shapes={
@@ -579,8 +453,6 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               </>
             }
           />
-
-          {/* Thin crisp cranial brain outline when selected or hovered */}
           <ellipse
             cx="160"
             cy="44"
@@ -592,20 +464,17 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
             className="system-glow-layer pointer-events-none"
             style={{ opacity: isEmphasized(BodySystemId.Neural) ? 0.95 : 0 }}
           />
-
-          {/* Generous cranial hit area */}
-          <circle cx="160" cy="46" r="28" fill="transparent" />
         </g>
 
-        {/* Selected / Hovered Zone Thin Leader Line & Crisp Callout Label */}
-        {labelSystem && (
+        {/* Static non-interactive callout only when a zone is selected and pointer is not hovering */}
+        {staticSelectedLabelSystem && (
           <SelectedZoneCallout
-            system={labelSystem}
-            score={scores[labelSystem]}
+            system={staticSelectedLabelSystem}
+            score={scores[staticSelectedLabelSystem]}
           />
         )}
 
-        {/* Static precision near-edge organ boundary anchors (unanimated so coordinates never shift) */}
+        {/* Static precision near-edge organ boundary anchors (unanimated, pointer-events: none) */}
         <g aria-hidden="true" className="pointer-events-none">
           {/* Left-edge anchors (targets for Sleep, Food, Movement cards) */}
           <circle data-system-anchor-left={BodySystemId.Neural} cx="138" cy="44" r="1" fill="transparent" />
@@ -622,6 +491,129 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
           <circle data-system-anchor-right={BodySystemId.Digestive} cx="190" cy="194" r="1" fill="transparent" />
           <circle data-system-anchor-right={BodySystemId.Skeletal} cx="195" cy="240" r="1" fill="transparent" />
           <circle data-system-anchor-right={BodySystemId.Muscular} cx="200" cy="296" r="1" fill="transparent" />
+        </g>
+
+        {/* ===================================================================== */}
+        {/* LAYER B: FIXED-SIZE TRANSPARENT HIT AREAS (pointer-events ONLY here)  */}
+        {/* Completely stationary geometry; never scales, pulses, or moves        */}
+        {/* ===================================================================== */}
+        <g aria-label="Interactive physiological system hotspots">
+          {/* Skeletal fixed hit area (spine + pelvis) */}
+          <g
+            role="button"
+            tabIndex={0}
+            aria-pressed={isSelected(BodySystemId.Skeletal)}
+            aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Skeletal]} system, score ${scores.skeletal} out of 100, ${skeletalTone.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLayerToggle(BodySystemId.Skeletal);
+            }}
+            onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Skeletal)}
+            onMouseEnter={() => onHoverSystem(BodySystemId.Skeletal)}
+            onMouseLeave={() => onHoverSystem(null)}
+            className="cursor-pointer focus:outline-none"
+            style={{ pointerEvents: 'all' }}
+          >
+            <path d="M150 82 L170 82 L170 220 L198 220 L198 262 L122 262 L122 220 L150 220 Z" fill="transparent" />
+          </g>
+
+          {/* Muscular fixed hit area (arms + legs) */}
+          <g
+            role="button"
+            tabIndex={0}
+            aria-pressed={isSelected(BodySystemId.Muscular)}
+            aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Muscular]} system, score ${scores.muscular} out of 100, ${muscularTone.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLayerToggle(BodySystemId.Muscular);
+            }}
+            onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Muscular)}
+            onMouseEnter={() => onHoverSystem(BodySystemId.Muscular)}
+            onMouseLeave={() => onHoverSystem(null)}
+            className="cursor-pointer focus:outline-none"
+            style={{ pointerEvents: 'all' }}
+          >
+            <ellipse cx="104" cy="150" rx="20" ry="52" transform="rotate(15 104 150)" fill="transparent" />
+            <ellipse cx="216" cy="150" rx="20" ry="52" transform="rotate(-15 216 150)" fill="transparent" />
+            <ellipse cx="134" cy="338" rx="20" ry="86" fill="transparent" />
+            <ellipse cx="186" cy="338" rx="20" ry="86" fill="transparent" />
+          </g>
+
+          {/* Respiratory fixed hit area (lungs) */}
+          <g
+            role="button"
+            tabIndex={0}
+            aria-pressed={isSelected(BodySystemId.Respiratory)}
+            aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Respiratory]} system, score ${scores.respiratory} out of 100, ${respiratoryTone.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLayerToggle(BodySystemId.Respiratory);
+            }}
+            onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Respiratory)}
+            onMouseEnter={() => onHoverSystem(BodySystemId.Respiratory)}
+            onMouseLeave={() => onHoverSystem(null)}
+            className="cursor-pointer focus:outline-none"
+            style={{ pointerEvents: 'all' }}
+          >
+            <rect x="122" y="102" width="76" height="62" rx="18" fill="transparent" />
+          </g>
+
+          {/* Cardio fixed hit area (heart) */}
+          <g
+            role="button"
+            tabIndex={0}
+            aria-pressed={isSelected(BodySystemId.Cardio)}
+            aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Cardio]} system, score ${scores.cardio} out of 100, ${cardioTone.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLayerToggle(BodySystemId.Cardio);
+            }}
+            onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Cardio)}
+            onMouseEnter={() => onHoverSystem(BodySystemId.Cardio)}
+            onMouseLeave={() => onHoverSystem(null)}
+            className="cursor-pointer focus:outline-none"
+            style={{ pointerEvents: 'all' }}
+          >
+            <circle cx="164" cy="134" r="20" fill="transparent" />
+          </g>
+
+          {/* Digestive fixed hit area (abdomen) */}
+          <g
+            role="button"
+            tabIndex={0}
+            aria-pressed={isSelected(BodySystemId.Digestive)}
+            aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Digestive]} system, score ${scores.digestive} out of 100, ${digestiveTone.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLayerToggle(BodySystemId.Digestive);
+            }}
+            onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Digestive)}
+            onMouseEnter={() => onHoverSystem(BodySystemId.Digestive)}
+            onMouseLeave={() => onHoverSystem(null)}
+            className="cursor-pointer focus:outline-none"
+            style={{ pointerEvents: 'all' }}
+          >
+            <rect x="128" y="156" width="64" height="72" rx="16" fill="transparent" />
+          </g>
+
+          {/* Neural fixed hit area (brain) */}
+          <g
+            role="button"
+            tabIndex={0}
+            aria-pressed={isSelected(BodySystemId.Neural)}
+            aria-label={`${BODY_SYSTEM_LABELS[BodySystemId.Neural]} system, score ${scores.neural} out of 100, ${neuralTone.label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleLayerToggle(BodySystemId.Neural);
+            }}
+            onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Neural)}
+            onMouseEnter={() => onHoverSystem(BodySystemId.Neural)}
+            onMouseLeave={() => onHoverSystem(null)}
+            className="cursor-pointer focus:outline-none"
+            style={{ pointerEvents: 'all' }}
+          >
+            <circle cx="160" cy="46" r="28" fill="transparent" />
+          </g>
         </g>
       </svg>
     </div>

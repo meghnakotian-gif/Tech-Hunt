@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalibrationSidebar } from './components/CalibrationSidebar';
 import { DailyInputPanel } from './components/DailyInputPanel';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
@@ -43,6 +43,26 @@ export default function App() {
   const [hoveredSystem, setHoveredSystem] = useState<BodySystemId | null>(null);
   const [whatIfOverrides, setWhatIfOverrides] = useState<WhatIfOverrides | null>(null);
   const sweepDirectionRef = useRef<1 | -1>(1);
+  const hoverTimerRef = useRef<number | null>(null);
+
+  // Debounce hover changes by 80ms so moving across neighbouring zones never flickers
+  const handleHoverSystem = useCallback((next: BodySystemId | null) => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+    }
+    hoverTimerRef.current = window.setTimeout(() => {
+      hoverTimerRef.current = null;
+      setHoveredSystem((prev) => (prev === next ? prev : next));
+    }, 80);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!scannerState.isScanning) {
@@ -210,7 +230,7 @@ export default function App() {
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
             onSelectSystem={setSelectedSystem}
-            onHoverSystem={setHoveredSystem}
+            onHoverSystem={handleHoverSystem}
             onChangeSliceDepth={handleChangeSliceDepth}
             onReset={handleResetScanner}
           />
@@ -229,7 +249,7 @@ export default function App() {
             isWhatIfActive={isWhatIfActive}
             onSelectDay={handleSelectDay}
             onSelectSystem={setSelectedSystem}
-            onHoverSystem={setHoveredSystem}
+            onHoverSystem={handleHoverSystem}
             onSelectSliceDepth={handleChangeSliceDepth}
           />
         </div>

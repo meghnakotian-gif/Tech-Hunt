@@ -149,6 +149,11 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '256kb' }));
 
+  // Lightweight health endpoint to verify /api routing returns JSON
+  app.get('/api/health', (_req, res) => {
+    res.type('application/json').json({ ok: true });
+  });
+
   // Endpoint 1: Plain-language explanation + 3 actionable suggestions from engine scores & causal links
   app.post('/api/twin/explain', async (req, res) => {
     try {
@@ -211,7 +216,12 @@ async function startServer() {
         },
       });
 
-      const rawText = (response.text ?? '').trim();
+      const rawText = (response.text ?? '')
+        .trim()
+        .replace(/^```json\s*/i, '')
+        .replace(/^```\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
       if (!rawText) {
         res.status(502).json({ error: 'Empty response received from Gemini.' });
         return;
@@ -312,6 +322,32 @@ async function startServer() {
       res.status(formatted.status).json({ error: formatted.message });
     }
   });
+
+  // Guarantee unmatched /api/* requests return JSON 404 instead of falling through to SPA index.html
+  app.all('/api/*', (_req, res) => {
+    res.status(404).type('application/json').json({
+      error: 'API route not found.',
+    });
+  });
+
+  // Guarantee Express middleware errors on /api/* (e.g. malformed JSON) return JSON instead of HTML
+  app.use(
+    '/api',
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const message =
+        err instanceof SyntaxError
+          ? 'Malformed JSON request body.'
+          : err instanceof Error
+            ? err.message
+            : 'Unexpected server error.';
+      res.status(400).type('application/json').json({ error: message });
+    }
+  );
 
   // Mount Vite middleware in development, or serve static dist/ in production
   const isProd = process.env.NODE_ENV === 'production';
