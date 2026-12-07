@@ -1,0 +1,67 @@
+import { Pause, Play } from 'lucide-react';
+
+interface HeaderProps {
+  isScanning: boolean;
+  onToggleScan: () => void;
+}
+
+export function Header({ isScanning, onToggleScan }: HeaderProps) {
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#07090E]/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+        <a
+          href="#scanner"
+          className="font-display text-lg font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0 transition-colors hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+        >
+          BodyVerse Twin by Tech Hunt
+        </a>
+
+        <nav
+          aria-label="Primary"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-400"
+        >
+          <a
+            href="#scanner"
+            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          >
+            Scanner
+          </a>
+          <a
+            href="#calibration"
+            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          >
+            Calibration
+          </a>
+          <a
+            href="#modules"
+            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          >
+            Modules
+          </a>
+          <a
+            href="#disclaimer"
+            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          >
+            Disclaimer
+          </a>
+        </nav>
+
+        <div className="flex items-center shrink-0">
+          <button
+            type="button"
+            onClick={onToggleScan}
+            aria-pressed={isScanning}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07090E] cursor-pointer"
+          >
+            {isScanning ? (
+              <Pause className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{isScanning ? 'Pause Scan' : 'Start Scan'}</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
