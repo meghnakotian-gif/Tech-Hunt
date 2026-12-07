@@ -390,6 +390,191 @@ async function startServer() {
     }
   });
 
+  // Endpoint 3: Parse natural-language voice/text daily log transcript into structured JSON
+  app.post('/api/twin/parse-voice-log', async (req, res) => {
+    try {
+      const { transcript } = req.body as { transcript?: unknown };
+
+      if (typeof transcript !== 'string' || !transcript.trim()) {
+        res.status(400).type('application/json').json({
+          error: 'Please speak or type a daily update before parsing.',
+        });
+        return;
+      }
+
+      const trimmedTranscript = transcript.trim().slice(0, 2000);
+      const ai = createGeminiClient();
+
+      const clampNullable = (
+        value: unknown,
+        min: number,
+        max: number,
+        decimals = 0
+      ): number | null => {
+        if (value === null || value === undefined || typeof value !== 'number') {
+          return null;
+        }
+        if (!Number.isFinite(value)) {
+          return null;
+        }
+        const clamped = Math.max(min, Math.min(max, value));
+        if (decimals <= 0) {
+          return Math.round(clamped);
+        }
+        const factor = 10 ** decimals;
+        return Math.round(clamped * factor) / factor;
+      };
+
+      const parsed = await withGeminiRetry(async () => {
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `Extract daily health and habit metrics from this user statement:\n\n"${trimmedTranscript}"`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction:
+              'You extract structured daily lifestyle metrics from a user’s spoken or typed log for BodyVerse Twin. ' +
+              'Return ONLY valid JSON matching the schema. ' +
+              'For any metric NOT mentioned or reasonably implied by the user statement, you MUST return null (never guess or invent values). ' +
+              'Unit conversion guidelines when mentioned: ' +
+              '- sleepHours: hours of sleep (0-16, e.g. "6 hours 30 minutes" -> 6.5). ' +
+              '- meals.calories: total kcal (500-6000). ' +
+              '- meals.proteinG: protein in grams (0-400). ' +
+              '- meals.sugarG: sugar in grams (0-300). ' +
+              '- hydrationLiters: water/fluid intake in liters (0-8; 1 glass/cup ≈ 0.25 L, 1 bottle ≈ 0.5 L). ' +
+              '- steps: daily step count (0-50000). ' +
+              '- workoutMinutes: exercise/workout duration in minutes (0-300). ' +
+              '- screenHours: screen time in hours (0-24). ' +
+              '- stressLevel: integer 1-10 (1 = very calm, 5 = moderate, 7-8 = stressed/high, 9 = very stressed, 10 = extreme/overwhelmed). Return null if stress is not mentioned. ' +
+              '- focusHours: focused/deep work hours (0-16).',
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                sleepHours: {
+                  type: Type.NUMBER,
+                  nullable: true,
+                  description: 'Hours of sleep (0-16), or null if not mentioned.',
+                },
+                meals: {
+                  type: Type.OBJECT,
+                  properties: {
+                    calories: {
+                      type: Type.NUMBER,
+                      nullable: true,
+                      description: 'Total calories in kcal, or null if not mentioned.',
+                    },
+                    proteinG: {
+                      type: Type.NUMBER,
+                      nullable: true,
+                      description: 'Protein in grams, or null if not mentioned.',
+                    },
+                    sugarG: {
+                      type: Type.NUMBER,
+                      nullable: true,
+                      description: 'Sugar in grams, or null if not mentioned.',
+                    },
+                  },
+                  required: ['calories', 'proteinG', 'sugarG'],
+                },
+                hydrationLiters: {
+                  type: Type.NUMBER,
+                  nullable: true,
+                  description: 'Hydration in liters (0-8), or null if not mentioned.',
+                },
+                steps: {
+                  type: Type.NUMBER,
+                  nullable: true,
+                  description: 'Daily step count, or null if not mentioned.',
+                },
+                workoutMinutes: {
+                  type: Type.NUMBER,
+                  nullable: true,
+                  description: 'Workout duration in minutes, or null if not mentioned.',
+                },
+                screenHours: {
+                  type: Type.NUMBER,
+                  nullable: true,
+                  description: 'Screen time in hours (0-24), or null if not mentioned.',
+                },
+                stressLevel: {
+                  type: Type.INTEGER,
+                  nullable: true,
+                  description: 'Stress level from 1 to 10, or null if not mentioned.',
+                },
+                focusHours: {
+                  type: Type.NUMBER,
+                  nullable: true,
+                  description: 'Focused work hours (0-16), or null if not mentioned.',
+                },
+              },
+              required: [
+                'sleepHours',
+                'meals',
+                'hydrationLiters',
+                'steps',
+                'workoutMinutes',
+                'screenHours',
+                'stressLevel',
+                'focusHours',
+              ],
+            },
+          },
+        });
+
+        const rawText = (response.text ?? '')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+
+        if (!rawText) {
+          throw new Error('Empty response received from Gemini.');
+        }
+
+        const raw = JSON.parse(rawText) as {
+          sleepHours?: unknown;
+          meals?: {
+            calories?: unknown;
+            proteinG?: unknown;
+            sugarG?: unknown;
+          } | null;
+          hydrationLiters?: unknown;
+          steps?: unknown;
+          workoutMinutes?: unknown;
+          screenHours?: unknown;
+          stressLevel?: unknown;
+          focusHours?: unknown;
+        };
+
+        const rawMeals =
+          raw.meals && typeof raw.meals === 'object' ? raw.meals : {};
+
+        return {
+          sleepHours: clampNullable(raw.sleepHours, 0, 16, 1),
+          meals: {
+            calories: clampNullable(rawMeals.calories, 500, 6000, 0),
+            proteinG: clampNullable(rawMeals.proteinG, 0, 400, 0),
+            sugarG: clampNullable(rawMeals.sugarG, 0, 300, 0),
+          },
+          hydrationLiters: clampNullable(raw.hydrationLiters, 0, 8, 1),
+          steps: clampNullable(raw.steps, 0, 50000, 0),
+          workoutMinutes: clampNullable(raw.workoutMinutes, 0, 300, 0),
+          screenHours: clampNullable(raw.screenHours, 0, 24, 1),
+          stressLevel: clampNullable(raw.stressLevel, 1, 10, 0),
+          focusHours: clampNullable(raw.focusHours, 0, 16, 1),
+        };
+      });
+
+      res.type('application/json').json({ parsed });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).type('application/json').json({
+        error: formatted.message,
+      });
+    }
+  });
+
   // Guarantee unmatched /api/* requests return JSON 404 instead of falling through to SPA index.html
   app.all('/api/*', (_req, res) => {
     res.status(404).type('application/json').json({

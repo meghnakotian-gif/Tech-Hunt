@@ -1,6 +1,6 @@
 {
   "name": "BodyVerse Twin by Tech Hunt",
   "description": "Futuristic medical-scanner digital twin interface for the Betathon 2026 Fitness track, built by Team Tech Hunt for educational fitness visualization.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

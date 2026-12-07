@@ -1,4 +1,5 @@
 import { RotateCcw } from 'lucide-react';
+import { ParsedVoiceLog } from '../ai/geminiTwinClient';
 import {
   DailyBiometricLog,
   DEMO_PROFILE,
@@ -7,6 +8,7 @@ import {
   WORKOUT_INTENSITY_OPTIONS,
   WorkoutIntensity,
 } from '../data/demoProfile';
+import { VoiceLogIntake } from './VoiceLogIntake';
 
 interface DailyInputPanelProps {
   days: DailyBiometricLog[];
@@ -66,6 +68,24 @@ export function DailyInputPanel({
         ...selectedDay.meals,
         [field]: value,
       },
+    });
+  };
+
+  const handleConfirmVoiceLog = (parsed: ParsedVoiceLog) => {
+    onUpdateDay(selectedDayIndex, {
+      ...selectedDay,
+      sleepHours: parsed.sleepHours ?? selectedDay.sleepHours,
+      meals: {
+        calories: parsed.meals.calories ?? selectedDay.meals.calories,
+        proteinG: parsed.meals.proteinG ?? selectedDay.meals.proteinG,
+        sugarG: parsed.meals.sugarG ?? selectedDay.meals.sugarG,
+      },
+      hydrationLiters: parsed.hydrationLiters ?? selectedDay.hydrationLiters,
+      steps: parsed.steps ?? selectedDay.steps,
+      workoutMinutes: parsed.workoutMinutes ?? selectedDay.workoutMinutes,
+      screenHours: parsed.screenHours ?? selectedDay.screenHours,
+      stressLevel: parsed.stressLevel ?? selectedDay.stressLevel,
+      focusHours: parsed.focusHours ?? selectedDay.focusHours,
     });
   };
 
@@ -140,6 +160,12 @@ export function DailyInputPanel({
           })}
         </div>
       </div>
+
+      {/* Voice & Natural-Language Daily Log Input */}
+      <VoiceLogIntake
+        selectedDay={selectedDay}
+        onConfirmParsedLog={handleConfirmVoiceLog}
+      />
 
       {/* 4-Column Hairline-Divided Input Grid */}
       <div className="grid grid-cols-1 divide-y divide-slate-800 md:grid-cols-2 md:divide-y-0 xl:grid-cols-4 xl:divide-x">

@@ -212,3 +212,57 @@ export async function sendTwinChatMessage(
   }
   return reply;
 }
+
+export interface ParsedVoiceLog {
+  sleepHours: number | null;
+  meals: {
+    calories: number | null;
+    proteinG: number | null;
+    sugarG: number | null;
+  };
+  hydrationLiters: number | null;
+  steps: number | null;
+  workoutMinutes: number | null;
+  screenHours: number | null;
+  stressLevel: number | null;
+  focusHours: number | null;
+}
+
+function normalizeNullableNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export async function parseVoiceLogTranscript(
+  transcript: string,
+  signal?: AbortSignal
+): Promise<ParsedVoiceLog> {
+  const data = await postTwinApi<{ parsed?: Partial<ParsedVoiceLog> }>(
+    '/api/twin/parse-voice-log',
+    { transcript },
+    signal
+  );
+
+  const raw = data.parsed;
+  if (!raw || typeof raw !== 'object') {
+    throw new Error(
+      'Could not parse your update. Please try rephrasing or enter the numbers manually.'
+    );
+  }
+
+  const rawMeals = raw.meals && typeof raw.meals === 'object' ? raw.meals : null;
+
+  return {
+    sleepHours: normalizeNullableNumber(raw.sleepHours),
+    meals: {
+      calories: normalizeNullableNumber(rawMeals?.calories),
+      proteinG: normalizeNullableNumber(rawMeals?.proteinG),
+      sugarG: normalizeNullableNumber(rawMeals?.sugarG),
+    },
+    hydrationLiters: normalizeNullableNumber(raw.hydrationLiters),
+    steps: normalizeNullableNumber(raw.steps),
+    workoutMinutes: normalizeNullableNumber(raw.workoutMinutes),
+    screenHours: normalizeNullableNumber(raw.screenHours),
+    stressLevel: normalizeNullableNumber(raw.stressLevel),
+    focusHours: normalizeNullableNumber(raw.focusHours),
+  };
+}
