@@ -12,6 +12,7 @@ interface CalibrationSidebarProps {
   selectedSystem: BodySystemId | 'all';
   sliceDepthPercent: number;
   sliceSummary: AnatomicalSliceSummary;
+  canHover: boolean;
   onSelectSystem: (system: BodySystemId | 'all') => void;
   onHoverSystem: (system: BodySystemId | null) => void;
   onChangeSliceDepth: (depth: number) => void;
@@ -32,6 +33,7 @@ export function CalibrationSidebar({
   selectedSystem,
   sliceDepthPercent,
   sliceSummary,
+  canHover,
   onSelectSystem,
   onHoverSystem,
   onChangeSliceDepth,
@@ -41,7 +43,7 @@ export function CalibrationSidebar({
     <aside
       id="calibration"
       aria-label="System layer and scanner controls"
-      className="flex flex-col rounded-lg border border-slate-800 bg-[#0B0F19] lg:w-[340px] lg:shrink-0"
+      className="order-2 flex flex-col rounded-lg border border-slate-800 bg-[#0B0F19] lg:order-none lg:w-[272px] lg:shrink-0 xl:w-[330px]"
     >
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
         <h2 className="font-display text-base font-semibold tracking-wide text-slate-100">
@@ -50,7 +52,7 @@ export function CalibrationSidebar({
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800/80 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-slate-300 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800/80 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[36px] md:px-2.5 md:py-1.5"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Reset</span>
@@ -66,7 +68,7 @@ export function CalibrationSidebar({
           <button
             type="button"
             onClick={() => onSelectSystem('all')}
-            className={`text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm cursor-pointer ${
+            className={`inline-flex min-h-[44px] items-center px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm touch-manipulation cursor-pointer md:min-h-0 md:px-0 ${
               selectedSystem === 'all'
                 ? 'text-cyan-300'
                 : 'text-slate-400 hover:text-slate-100'
@@ -93,9 +95,9 @@ export function CalibrationSidebar({
                 role="radio"
                 aria-checked={isSelected}
                 onClick={() => onSelectSystem(isSelected ? 'all' : id)}
-                onMouseEnter={() => onHoverSystem(id)}
-                onMouseLeave={() => onHoverSystem(null)}
-                className={`flex w-full flex-col items-start rounded-md px-3.5 py-2.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                onMouseEnter={canHover ? () => onHoverSystem(id) : undefined}
+                onMouseLeave={canHover ? () => onHoverSystem(null) : undefined}
+                className={`flex min-h-[52px] w-full flex-col items-start justify-center rounded-md px-3.5 py-2.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer ${
                   isSelected
                     ? 'bg-cyan-500/12 text-slate-100 ring-1 ring-inset ring-cyan-400/50'
                     : 'bg-transparent text-slate-300 hover:bg-slate-800/60 hover:text-slate-100'

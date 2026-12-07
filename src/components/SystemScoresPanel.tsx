@@ -63,7 +63,7 @@ export function SystemScoresPanel({
           type="button"
           onClick={() => onSelectSystem('all')}
           disabled={selectedSystem === 'all'}
-          className={`min-h-[36px] rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+          className={`min-h-[44px] rounded-md border px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation md:min-h-[36px] md:px-3 md:py-1.5 ${
             selectedSystem === 'all'
               ? 'border-slate-800 bg-[#07090E] text-slate-500 cursor-default'
               : 'border-slate-700 bg-[#07090E] text-cyan-300 hover:border-cyan-400/50 hover:bg-slate-800/70 cursor-pointer'

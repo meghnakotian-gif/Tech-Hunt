@@ -41,6 +41,7 @@ interface ScannerViewportProps {
   sliceSummary: AnatomicalSliceSummary;
   isScanning: boolean;
   isWhatIfActive?: boolean;
+  canHover: boolean;
   onSelectDay: (index: number) => void;
   onSelectSystem: (system: BodySystemId | 'all') => void;
   onHoverSystem: (system: BodySystemId | null) => void;
@@ -266,6 +267,7 @@ export function ScannerViewport({
   sliceSummary,
   isScanning,
   isWhatIfActive = false,
+  canHover,
   onSelectDay,
   onSelectSystem,
   onHoverSystem,
@@ -287,16 +289,31 @@ export function ScannerViewport({
     systemsRight: {},
   });
 
-  // Debounce lifestyle card hover by 80ms to match zone hover stability
-  const handleHoverCategory = useCallback((next: LifestyleCategory | null) => {
-    if (categoryHoverTimerRef.current !== null) {
-      window.clearTimeout(categoryHoverTimerRef.current);
+  // Debounce lifestyle card hover by 80ms on desktop; disabled on touch/mobile
+  const handleHoverCategory = useCallback(
+    (next: LifestyleCategory | null) => {
+      if (!canHover) {
+        return;
+      }
+      if (categoryHoverTimerRef.current !== null) {
+        window.clearTimeout(categoryHoverTimerRef.current);
+      }
+      categoryHoverTimerRef.current = window.setTimeout(() => {
+        categoryHoverTimerRef.current = null;
+        setHoveredCategory((prev) => (prev === next ? prev : next));
+      }, 80);
+    },
+    [canHover]
+  );
+
+  useEffect(() => {
+    if (!canHover) {
+      setHoveredCategory(null);
+      if (stageRef.current) {
+        stageRef.current.dataset.probing = 'false';
+      }
     }
-    categoryHoverTimerRef.current = window.setTimeout(() => {
-      categoryHoverTimerRef.current = null;
-      setHoveredCategory((prev) => (prev === next ? prev : next));
-    }, 80);
-  }, []);
+  }, [canHover]);
 
   useEffect(() => {
     return () => {
@@ -527,50 +544,64 @@ export function ScannerViewport({
       ? causalLinks.find((link) => link.category === activeCategory) ?? null
       : causalLinks[0] ?? null;
 
-  // Imperative crosshair & 16px-offset tooltip positioning via refs/CSS vars — zero React state updates!
-  const handleMouseMove = useCallback((event: MouseEvent<HTMLDivElement>) => {
-    const stageEl = stageRef.current;
-    if (!stageEl) {
-      return;
-    }
+  const activeCategoryCard = useMemo(
+    () =>
+      activeCategory
+        ? lifestyleCards.find((c) => c.category === activeCategory) ?? null
+        : null,
+    [activeCategory, lifestyleCards]
+  );
 
-    const rect = stageEl.getBoundingClientRect();
-    const relX = event.clientX - rect.left;
-    const relY = event.clientY - rect.top;
-    const reading = projectCrosshairCoordinates(
-      relX / rect.width,
-      relY / rect.height,
-      ScanPlaneId.Coronal
-    );
+  // Imperative crosshair & 16px-offset tooltip positioning via refs/CSS vars — desktop fine pointer only
+  const handleMouseMove = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (!canHover) {
+        return;
+      }
+      const stageEl = stageRef.current;
+      if (!stageEl) {
+        return;
+      }
 
-    stageEl.dataset.probing = 'true';
-    stageEl.style.setProperty('--crosshair-x', `${Math.round(relX)}px`);
-    stageEl.style.setProperty('--crosshair-y', `${Math.round(relY)}px`);
+      const rect = stageEl.getBoundingClientRect();
+      const relX = event.clientX - rect.left;
+      const relY = event.clientY - rect.top;
+      const reading = projectCrosshairCoordinates(
+        relX / rect.width,
+        relY / rect.height,
+        ScanPlaneId.Coronal
+      );
 
-    if (crosshairXRef.current) {
-      const sign = reading.horizontalMm >= 0 ? '+' : '';
-      crosshairXRef.current.textContent = `${sign}${reading.horizontalMm} mm`;
-    }
-    if (crosshairYRef.current) {
-      crosshairYRef.current.textContent = `${reading.verticalMm} mm`;
-    }
+      stageEl.dataset.probing = 'true';
+      stageEl.style.setProperty('--crosshair-x', `${Math.round(relX)}px`);
+      stageEl.style.setProperty('--crosshair-y', `${Math.round(relY)}px`);
 
-    // Offset floating hover label 16px from pointer via CSS variables so React re-renders never reset it
-    const tooltipEl = tooltipRef.current;
-    const tipW = tooltipEl?.offsetWidth || 128;
-    const tipH = tooltipEl?.offsetHeight || 28;
-    const offset = 16;
-    const tx =
-      relX + offset + tipW > rect.width - 8
-        ? Math.max(8, relX - offset - tipW)
-        : relX + offset;
-    const ty =
-      relY + offset + tipH > rect.height - 8
-        ? Math.max(8, relY - offset - tipH)
-        : relY + offset;
-    stageEl.style.setProperty('--tooltip-x', `${Math.round(tx)}px`);
-    stageEl.style.setProperty('--tooltip-y', `${Math.round(ty)}px`);
-  }, []);
+      if (crosshairXRef.current) {
+        const sign = reading.horizontalMm >= 0 ? '+' : '';
+        crosshairXRef.current.textContent = `${sign}${reading.horizontalMm} mm`;
+      }
+      if (crosshairYRef.current) {
+        crosshairYRef.current.textContent = `${reading.verticalMm} mm`;
+      }
+
+      // Offset floating hover label 16px from pointer via CSS variables so React re-renders never reset it
+      const tooltipEl = tooltipRef.current;
+      const tipW = tooltipEl?.offsetWidth || 128;
+      const tipH = tooltipEl?.offsetHeight || 28;
+      const offset = 16;
+      const tx =
+        relX + offset + tipW > rect.width - 8
+          ? Math.max(8, relX - offset - tipW)
+          : relX + offset;
+      const ty =
+        relY + offset + tipH > rect.height - 8
+          ? Math.max(8, relY - offset - tipH)
+          : relY + offset;
+      stageEl.style.setProperty('--tooltip-x', `${Math.round(tx)}px`);
+      stageEl.style.setProperty('--tooltip-y', `${Math.round(ty)}px`);
+    },
+    [canHover]
+  );
 
   const handleMouseLeave = useCallback(() => {
     const stageEl = stageRef.current;
@@ -581,14 +612,23 @@ export function ScannerViewport({
 
   const handleStageClick = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
+      if (!canHover) {
+        if (lockedCategory !== null) {
+          setLockedCategory(null);
+        }
+        return;
+      }
       const rect = event.currentTarget.getBoundingClientRect();
       const normY = (event.clientY - rect.top) / rect.height;
       onSelectSliceDepth(Math.round(normY * 100));
     },
-    [onSelectSliceDepth]
+    [canHover, lockedCategory, onSelectSliceDepth]
   );
 
-  const renderLifestyleCard = (card: LifestyleCardData) => {
+  const renderLifestyleCard = (
+    card: LifestyleCardData,
+    variant: 'desktop' | 'mobile'
+  ) => {
     const cardEdges = causalEdges.filter((edge) => edge.category === card.category);
     const matchingSystemEdge = focusedSystem
       ? cardEdges.find((edge) => edge.system === focusedSystem) ?? null
@@ -613,33 +653,44 @@ export function ScannerViewport({
             ? 'border-rose-400 bg-rose-400/30'
             : 'border-amber-400 bg-amber-400/30';
 
+    const sizeClass =
+      variant === 'mobile'
+        ? 'w-[178px] snap-start touch-manipulation'
+        : 'w-full md:w-[172px] xl:w-[206px]';
+
     return (
       <button
-        key={card.category}
+        key={`${variant}-${card.category}`}
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           setLockedCategory((prev) => (prev === card.category ? null : card.category));
         }}
-        onMouseEnter={() => handleHoverCategory(card.category)}
-        onMouseLeave={() => handleHoverCategory(null)}
+        onMouseEnter={
+          variant === 'desktop' ? () => handleHoverCategory(card.category) : undefined
+        }
+        onMouseLeave={
+          variant === 'desktop' ? () => handleHoverCategory(null) : undefined
+        }
         aria-pressed={lockedCategory === card.category}
-        className={`relative z-20 box-border flex h-[96px] w-full shrink-0 flex-col justify-between overflow-hidden rounded-md border bg-[#0B0F19] px-3.5 py-2.5 text-left transition-[border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer md:w-[188px] xl:w-[206px] ${
+        className={`relative z-20 box-border flex h-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-md border bg-[#0B0F19] px-3.5 py-2.5 text-left transition-[border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${sizeClass} ${
           isCardActive
             ? 'border-cyan-400/80 opacity-100'
             : isCardDimmed
-              ? 'border-slate-800 opacity-45 hover:opacity-85'
-              : 'border-slate-800 opacity-100 hover:border-slate-700'
+              ? 'border-slate-800 opacity-45 md:hover:opacity-85'
+              : 'border-slate-800 opacity-100 md:hover:border-slate-700'
         }`}
       >
-        {/* Static connector anchor port on the edge facing the human body */}
-        <span
-          data-card-anchor={card.category}
-          aria-hidden="true"
-          className={`pointer-events-none absolute top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full border md:block ${portColorClass} ${
-            card.side === 'left' ? '-right-1.5' : '-left-1.5'
-          }`}
-        />
+        {/* Static connector anchor port on the edge facing the human body (desktop only) */}
+        {variant === 'desktop' && (
+          <span
+            data-card-anchor={card.category}
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full border md:block ${portColorClass} ${
+              card.side === 'left' ? '-right-1.5' : '-left-1.5'
+            }`}
+          />
+        )}
 
         {/* Fixed single-line header */}
         <div className="flex h-5 items-baseline justify-between gap-2 leading-5">
@@ -749,7 +800,7 @@ export function ScannerViewport({
         <div
           role="tablist"
           aria-label="Quick day selector"
-          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-md bg-[#07090E] p-1"
+          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-md bg-[#07090E] p-1 scrollbar-none"
         >
           {days.map((day, index) => {
             const active = index === selectedDayIndex;
@@ -760,7 +811,7 @@ export function ScannerViewport({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelectDay(index)}
-                className={`min-h-[34px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px] md:min-w-0 ${
                   active
                     ? 'bg-slate-800 text-cyan-300'
                     : 'text-slate-400 hover:text-slate-200'
@@ -779,10 +830,10 @@ export function ScannerViewport({
         data-probing="false"
         role="region"
         aria-label="Interactive human body scanner with animated causal pathways from lifestyle inputs."
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
+        onMouseMove={canHover ? handleMouseMove : undefined}
+        onMouseLeave={canHover ? handleMouseLeave : undefined}
         onClick={handleStageClick}
-        className="scanner-stage scanner-grid relative flex min-h-[520px] flex-1 cursor-crosshair flex-col justify-between overflow-hidden bg-[#070A12] px-4 py-6 sm:px-5 sm:py-7"
+        className="scanner-stage scanner-grid relative flex min-h-[500px] flex-1 cursor-default flex-col justify-between overflow-hidden bg-[#070A12] px-4 py-5 sm:px-5 sm:py-6 md:min-h-[520px] md:cursor-crosshair"
       >
         <div className="scanner-grid-fine pointer-events-none absolute inset-0 opacity-60" />
 
@@ -817,37 +868,39 @@ export function ScannerViewport({
           activeCategory={activeCategory}
         />
 
-        {/* Separate pointer-events-none floating hover tooltip layer, offset 16px from pointer */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
-        >
+        {/* Separate pointer-events-none floating hover tooltip layer (desktop fine-pointer only) */}
+        {canHover && (
           <div
-            ref={tooltipRef}
-            className="scanner-hover-tooltip pointer-events-none absolute left-0 top-0 rounded border bg-[#07090E]/95 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shadow-lg transition-opacity duration-150"
-            style={{
-              opacity: hoveredSystem !== null && hoveredTone ? 1 : 0,
-              borderColor: hoveredTone?.outlineStroke ?? '#334155',
-              willChange: 'transform, opacity',
-              transform:
-                'translate3d(var(--tooltip-x, -999px), var(--tooltip-y, -999px), 0)',
-            }}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-30 overflow-hidden"
           >
-            {hoveredSystem !== null && hoveredTone && (
-              <span className="flex items-center gap-1.5">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${hoveredTone.dotClass}`}
-                />
-                <span className="text-slate-100">
-                  {BODY_SYSTEM_LABELS[hoveredSystem]}
+            <div
+              ref={tooltipRef}
+              className="scanner-hover-tooltip pointer-events-none absolute left-0 top-0 rounded border bg-[#07090E]/95 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shadow-lg transition-opacity duration-150"
+              style={{
+                opacity: hoveredSystem !== null && hoveredTone ? 1 : 0,
+                borderColor: hoveredTone?.outlineStroke ?? '#334155',
+                willChange: 'transform, opacity',
+                transform:
+                  'translate3d(var(--tooltip-x, -999px), var(--tooltip-y, -999px), 0)',
+              }}
+            >
+              {hoveredSystem !== null && hoveredTone && (
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${hoveredTone.dotClass}`}
+                  />
+                  <span className="text-slate-100">
+                    {BODY_SYSTEM_LABELS[hoveredSystem]}
+                  </span>
+                  <span className={hoveredTone.textClass}>
+                    {scores[hoveredSystem]}
+                  </span>
                 </span>
-                <span className={hoveredTone.textClass}>
-                  {scores[hoveredSystem]}
-                </span>
-              </span>
-            )}
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Top HUD Legend + Reserved Fixed-Height Status Bar (swapping text never moves layout) */}
         <div className="relative z-20 flex flex-col gap-2 pb-3">
@@ -870,11 +923,28 @@ export function ScannerViewport({
             <div
               className="absolute inset-x-2.5 inset-y-0 flex items-center truncate text-slate-400 transition-opacity duration-150"
               style={{
-                opacity: focusedSystem ? 0 : 1,
+                opacity: focusedSystem || activeCategoryCard ? 0 : 1,
                 willChange: 'opacity',
               }}
             >
-              Click a body layer or lifestyle card to highlight causal paths
+              {canHover
+                ? 'Click a body layer or lifestyle card to highlight causal paths'
+                : 'Tap a body zone to inspect · Swipe lifestyle cards below'}
+            </div>
+            <div
+              className="absolute inset-x-2.5 inset-y-0 flex items-center truncate text-cyan-300 transition-opacity duration-150"
+              style={{
+                opacity: !focusedSystem && activeCategoryCard ? 1 : 0,
+                willChange: 'opacity',
+              }}
+            >
+              {!focusedSystem && activeCategoryCard && (
+                <span>
+                  {activeCategoryCard.title}: {activeCategoryCard.primaryMetric} ·{' '}
+                  {highlightedSystemsByCard?.size ?? 0} linked{' '}
+                  {(highlightedSystemsByCard?.size ?? 0) === 1 ? 'system' : 'systems'}
+                </span>
+              )}
             </div>
             <div
               className="absolute inset-x-2.5 inset-y-0 flex items-center truncate transition-opacity duration-150"
@@ -892,29 +962,40 @@ export function ScannerViewport({
           </div>
         </div>
 
-        {/* 3-Column Causal Network Stage: [Left Lifestyle Cards] — [Body SVG] — [Right Lifestyle Cards] */}
-        <div className="my-auto grid grid-cols-1 items-center gap-4 md:grid-cols-[188px_minmax(220px,1fr)_188px] md:gap-5 xl:grid-cols-[206px_minmax(250px,1fr)_206px]">
-          {/* Left Lifestyle Input Cards: Sleep, Food, Movement */}
-          <div className="relative z-20 grid grid-cols-1 gap-2.5 sm:grid-cols-3 md:flex md:flex-col md:gap-4">
-            {leftCards.map((card) => renderLifestyleCard(card))}
+        {/* Responsive Scanner Stage: Mobile stacks body on top + horizontal swipeable cards below; Desktop keeps 3-column flanking layout */}
+        <div className="my-auto flex flex-col gap-4 md:grid md:grid-cols-[172px_minmax(210px,1fr)_172px] md:items-center md:gap-3 xl:grid-cols-[206px_minmax(250px,1fr)_206px] xl:gap-5">
+          {/* Desktop Left Lifestyle Input Cards: Sleep, Food, Movement */}
+          <div className="relative z-20 hidden md:flex md:flex-col md:gap-4">
+            {leftCards.map((card) => renderLifestyleCard(card, 'desktop'))}
           </div>
 
-          {/* Center Interactive 6-System Human Body SVG (shown first on mobile, unisolated for screen blending) */}
-          <div className="order-first flex flex-col items-center justify-center py-2 md:order-none md:py-0">
+          {/* Center Interactive 6-System Human Body SVG */}
+          <div className="flex flex-col items-center justify-center py-1 md:py-0">
             <InteractiveBodySvg
               dayKey={redrawKey}
               scores={scores}
               selectedSystem={selectedSystem}
               hoveredSystem={hoveredSystem}
               highlightedSystems={highlightedSystemsByCard}
+              canHover={canHover}
               onSelectSystem={onSelectSystem}
               onHoverSystem={onHoverSystem}
             />
           </div>
 
-          {/* Right Lifestyle Input Cards: Screen Time, Stress */}
-          <div className="relative z-20 grid grid-cols-2 gap-2.5 md:flex md:flex-col md:gap-4">
-            {rightCards.map((card) => renderLifestyleCard(card))}
+          {/* Mobile Horizontal Swipeable Lifestyle Cards Row (< 768px) */}
+          <div
+            role="region"
+            aria-label="Swipeable lifestyle impact cards"
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-20 -mx-1 flex flex-nowrap gap-3 overflow-x-auto px-1 pb-1 snap-x snap-mandatory scrollbar-none md:hidden"
+          >
+            {lifestyleCards.map((card) => renderLifestyleCard(card, 'mobile'))}
+          </div>
+
+          {/* Desktop Right Lifestyle Input Cards: Screen Time, Stress */}
+          <div className="relative z-20 hidden md:flex md:flex-col md:gap-4">
+            {rightCards.map((card) => renderLifestyleCard(card, 'desktop'))}
           </div>
         </div>
 
@@ -942,8 +1023,12 @@ export function ScannerViewport({
               </span>
             </div>
 
-            <span className="crosshair-readout-idle absolute inset-y-0 left-0 flex items-center text-slate-500 transition-opacity duration-100">
-              {isScanning ? 'Automated sweep running' : 'Hover grid to probe coordinates'}
+            <span className="crosshair-readout-idle absolute inset-y-0 left-0 flex items-center truncate text-slate-500 transition-opacity duration-100">
+              {isScanning
+                ? 'Automated sweep running'
+                : canHover
+                  ? 'Hover grid to probe coordinates'
+                  : 'Tap body zone for details'}
             </span>
           </div>
 

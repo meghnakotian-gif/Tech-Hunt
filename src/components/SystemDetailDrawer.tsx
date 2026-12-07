@@ -16,6 +16,7 @@ interface SystemDetailDrawerProps {
   days: DailyBiometricLog[];
   selectedDayIndex: number;
   causalLinks: CausalLink[];
+  canHover: boolean;
   onClose: () => void;
   onSelectDay: (index: number) => void;
   onSelectSystem: (system: BodySystemId) => void;
@@ -35,11 +36,18 @@ export function SystemDetailDrawer({
   days,
   selectedDayIndex,
   causalLinks,
+  canHover,
   onClose,
   onSelectDay,
   onSelectSystem,
 }: SystemDetailDrawerProps) {
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!canHover) {
+      setHoveredDayIndex(null);
+    }
+  }, [canHover]);
 
   useEffect(() => {
     if (!system) {
@@ -86,22 +94,30 @@ export function SystemDetailDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end"
+      className="fixed inset-0 z-50 flex items-end justify-center md:items-stretch md:justify-end"
       role="dialog"
       aria-modal="true"
       aria-labelledby="system-drawer-title"
     >
       {/* Subtle click-outside backdrop keeping highlighted causal lines visible */}
       <div
-        className="fade-in-subtle fixed inset-0 bg-black/35"
+        className="fade-in-subtle fixed inset-0 bg-black/55 backdrop-blur-[2px] md:bg-black/35 md:backdrop-blur-none"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Right Side Panel */}
-      <aside className="drawer-slide-in relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-slate-800 bg-[#0B0F19] shadow-2xl">
+      {/* Mobile Bottom Sheet (< 768px) / Desktop Right Side Panel (>= 768px) */}
+      <aside className="sheet-slide-up relative z-10 flex max-h-[84dvh] w-full flex-col rounded-t-3xl border-t border-slate-700/80 bg-[#0B0F19] shadow-2xl md:h-full md:max-h-none md:max-w-[440px] md:rounded-none md:border-t-0 md:border-l md:border-slate-800">
+        {/* Bottom-sheet drag handle affordance (mobile only) */}
+        <div
+          aria-hidden="true"
+          className="flex shrink-0 justify-center pt-3 pb-1 md:hidden"
+        >
+          <span className="h-1.5 w-10 rounded-full bg-slate-700" />
+        </div>
+
         {/* Drawer Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-3.5 md:py-4">
           <div className="min-w-0">
             <h2
               id="system-drawer-title"
@@ -122,7 +138,7 @@ export function SystemDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close system detail panel"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-800 bg-[#07090E] text-slate-300 transition-colors hover:border-slate-700 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-slate-800 bg-[#07090E] text-slate-300 transition-colors hover:border-slate-700 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:h-9 md:w-9"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -180,12 +196,15 @@ export function SystemDetailDrawer({
               selectedDayIndex={selectedDayIndex}
               hoveredDayIndex={hoveredDayIndex}
               strokeColor={tone.stroke}
+              canHover={canHover}
               onHoverDay={setHoveredDayIndex}
               onSelectDay={onSelectDay}
             />
 
             <p className="mt-2 text-[11px] text-slate-500">
-              Click any day point on the chart to inspect that day on the body scanner.
+              {canHover
+                ? 'Click any day point on the chart to inspect that day on the body scanner.'
+                : 'Tap any day point on the chart to switch the active day.'}
             </p>
           </div>
 
@@ -258,11 +277,11 @@ export function SystemDetailDrawer({
         </div>
 
         {/* Drawer Footer: Step through systems */}
-        <div className="flex items-center justify-between gap-3 border-t border-slate-800 bg-[#07090E] px-5 py-3.5">
+        <div className="flex items-center justify-between gap-3 border-t border-slate-800 bg-[#07090E] px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:py-3.5">
           <button
             type="button"
             onClick={() => onSelectSystem(prevSystem)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap transition-colors hover:border-slate-700 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-800 bg-[#0B0F19] px-3.5 py-2 text-xs font-medium text-slate-300 whitespace-nowrap transition-colors hover:border-slate-700 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[36px] md:px-3 md:py-1.5"
           >
             <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{BODY_SYSTEM_LABELS[prevSystem]}</span>
@@ -271,7 +290,7 @@ export function SystemDetailDrawer({
           <button
             type="button"
             onClick={() => onSelectSystem(nextSystem)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-slate-800 bg-[#0B0F19] px-3 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap transition-colors hover:border-slate-700 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-800 bg-[#0B0F19] px-3.5 py-2 text-xs font-medium text-slate-300 whitespace-nowrap transition-colors hover:border-slate-700 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[36px] md:px-3 md:py-1.5"
           >
             <span>{BODY_SYSTEM_LABELS[nextSystem]}</span>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -287,6 +306,7 @@ interface SevenDayTrendChartProps {
   selectedDayIndex: number;
   hoveredDayIndex: number | null;
   strokeColor: string;
+  canHover: boolean;
   onHoverDay: (index: number | null) => void;
   onSelectDay: (index: number) => void;
 }
@@ -296,6 +316,7 @@ function SevenDayTrendChart({
   selectedDayIndex,
   hoveredDayIndex,
   strokeColor,
+  canHover,
   onHoverDay,
   onSelectDay,
 }: SevenDayTrendChartProps) {
@@ -338,7 +359,7 @@ function SevenDayTrendChart({
       className="h-auto w-full select-none"
       role="img"
       aria-label="7-day physiological system score trend chart"
-      onMouseLeave={() => onHoverDay(null)}
+      onMouseLeave={canHover ? () => onHoverDay(null) : undefined}
     >
       <defs>
         <linearGradient id="trend-area-gradient" x1="0" y1="0" x2="0" y2="1">
@@ -411,8 +432,8 @@ function SevenDayTrendChart({
         return (
           <g
             key={point.dayShort}
-            className="cursor-pointer"
-            onMouseEnter={() => onHoverDay(index)}
+            className="cursor-pointer touch-manipulation"
+            onMouseEnter={canHover ? () => onHoverDay(index) : undefined}
             onClick={() => onSelectDay(index)}
           >
             {/* Generous transparent hit area */}

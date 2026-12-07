@@ -96,7 +96,7 @@ export function DailyInputPanel({
         <button
           type="button"
           onClick={() => onResetDay(selectedDayIndex)}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-slate-800 bg-[#07090E] px-3 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap shrink-0 transition-colors hover:border-slate-700 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-slate-800 bg-[#07090E] px-3.5 py-2 text-xs font-medium text-slate-300 whitespace-nowrap shrink-0 transition-colors hover:border-slate-700 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[36px] md:px-3 md:py-1.5"
         >
           <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Reset Day</span>
@@ -176,7 +176,7 @@ export function DailyInputPanel({
                     role="radio"
                     aria-checked={active}
                     onClick={() => updateField('sleepQuality', option)}
-                    className={`min-h-[34px] rounded px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                    className={`min-h-[44px] rounded px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px] ${
                       active
                         ? 'bg-slate-800 text-cyan-300'
                         : 'text-slate-400 hover:text-slate-200'
@@ -285,7 +285,7 @@ export function DailyInputPanel({
                     role="radio"
                     aria-checked={active}
                     onClick={() => updateField('workoutIntensity', option)}
-                    className={`min-h-[34px] rounded px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                    className={`min-h-[44px] rounded px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px] ${
                       active
                         ? 'bg-slate-800 text-cyan-300'
                         : 'text-slate-400 hover:text-slate-200'
@@ -412,7 +412,7 @@ function NumericField({
           step={step}
           value={value}
           onChange={(e) => onChange(Number(e.target.value))}
-          className="min-h-[36px] w-full bg-transparent font-mono text-sm font-medium tabular-nums text-slate-100 focus:outline-none"
+          className="min-h-[44px] w-full bg-transparent font-mono text-sm font-medium tabular-nums text-slate-100 focus:outline-none md:min-h-[36px]"
         />
         <span className="ml-1.5 shrink-0 font-mono text-[11px] text-slate-500">
           {unit}

@@ -11,7 +11,9 @@ interface WeeklyEvolutionPanelProps {
   evolution: WeeklyEvolutionSummary;
   selectedDayIndex: number;
   selectedSystem: BodySystemId | 'all';
+  canHover: boolean;
   onSelectDay: (index: number) => void;
+  onInspectDayOnScanner?: (index: number) => void;
   onSelectSystem: (system: BodySystemId | 'all') => void;
 }
 
@@ -28,11 +30,14 @@ export function WeeklyEvolutionPanel({
   evolution,
   selectedDayIndex,
   selectedSystem,
+  canHover,
   onSelectDay,
+  onInspectDayOnScanner,
   onSelectSystem,
 }: WeeklyEvolutionPanelProps) {
   const [chartFilter, setChartFilter] = useState<BodySystemId | 'all'>('all');
   const [hoveredDayIndex, setHoveredDayIndex] = useState<number | null>(null);
+  const effectiveHoveredDayIndex = canHover ? hoveredDayIndex : null;
 
   const activeFocusSystem =
     chartFilter !== 'all'
@@ -41,7 +46,7 @@ export function WeeklyEvolutionPanel({
         ? selectedSystem
         : null;
 
-  const inspectedDayIndex = hoveredDayIndex ?? selectedDayIndex;
+  const inspectedDayIndex = effectiveHoveredDayIndex ?? selectedDayIndex;
   const inspectedDay =
     evolution.days[inspectedDayIndex] ?? evolution.days[0];
 
@@ -80,7 +85,7 @@ export function WeeklyEvolutionPanel({
             role="tab"
             aria-selected={chartFilter === 'all'}
             onClick={() => setChartFilter('all')}
-            className={`min-h-[32px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+            className={`min-h-[44px] rounded px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[32px] md:px-2.5 md:py-1 ${
               chartFilter === 'all'
                 ? 'bg-slate-800 text-cyan-300'
                 : 'text-slate-400 hover:text-slate-200'
@@ -101,7 +106,7 @@ export function WeeklyEvolutionPanel({
                     prev === item.system ? 'all' : item.system
                   )
                 }
-                className={`inline-flex min-h-[32px] items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[32px] md:px-2.5 md:py-1 ${
                   active
                     ? 'bg-slate-800 text-slate-100'
                     : 'text-slate-400 hover:text-slate-200'
@@ -123,11 +128,19 @@ export function WeeklyEvolutionPanel({
       <div className="grid grid-cols-1 divide-y divide-slate-800 border-b border-slate-800 md:grid-cols-2 md:divide-x md:divide-y-0">
         <ShiftInsightBlock
           insight={evolution.biggestImprovement}
-          onInspect={() => onSelectDay(evolution.biggestImprovement.toDayIndex)}
+          onInspect={() =>
+            (onInspectDayOnScanner ?? onSelectDay)(
+              evolution.biggestImprovement.toDayIndex
+            )
+          }
         />
         <ShiftInsightBlock
           insight={evolution.biggestDecline}
-          onInspect={() => onSelectDay(evolution.biggestDecline.toDayIndex)}
+          onInspect={() =>
+            (onInspectDayOnScanner ?? onSelectDay)(
+              evolution.biggestDecline.toDayIndex
+            )
+          }
         />
       </div>
 
@@ -164,8 +177,9 @@ export function WeeklyEvolutionPanel({
         <WeeklyTrajectorySvg
           evolution={evolution}
           selectedDayIndex={selectedDayIndex}
-          hoveredDayIndex={hoveredDayIndex}
+          hoveredDayIndex={effectiveHoveredDayIndex}
           focusSystem={activeFocusSystem}
+          canHover={canHover}
           onHoverDay={setHoveredDayIndex}
           onSelectDay={onSelectDay}
         />
@@ -180,11 +194,11 @@ export function WeeklyEvolutionPanel({
               {evolution.days.map((day) => {
                 const isSelectedDay = day.dayIndex === selectedDayIndex;
                 return (
-                  <th key={day.dayShort} className="px-2 py-2.5 text-center font-medium">
+                  <th key={day.dayShort} className="px-1.5 py-2 text-center font-medium md:px-2 md:py-2.5">
                     <button
                       type="button"
                       onClick={() => onSelectDay(day.dayIndex)}
-                      className={`rounded px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                      className={`min-h-[44px] min-w-[44px] rounded px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-0 md:min-w-0 ${
                         isSelectedDay
                           ? 'bg-cyan-500/15 text-cyan-300'
                           : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
@@ -316,7 +330,7 @@ function ShiftInsightBlock({ insight, onInspect }: ShiftInsightBlockProps) {
         <button
           type="button"
           onClick={onInspect}
-          className="text-xs font-medium text-cyan-300 transition-colors hover:text-cyan-200 hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm cursor-pointer"
+          className="inline-flex min-h-[44px] items-center text-xs font-medium text-cyan-300 transition-colors hover:text-cyan-200 hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm touch-manipulation cursor-pointer md:min-h-0"
         >
           Inspect {insight.toDayLabel} on scanner
         </button>
@@ -330,6 +344,7 @@ interface WeeklyTrajectorySvgProps {
   selectedDayIndex: number;
   hoveredDayIndex: number | null;
   focusSystem: BodySystemId | null;
+  canHover: boolean;
   onHoverDay: (index: number | null) => void;
   onSelectDay: (index: number) => void;
 }
@@ -339,6 +354,7 @@ function WeeklyTrajectorySvg({
   selectedDayIndex,
   hoveredDayIndex,
   focusSystem,
+  canHover,
   onHoverDay,
   onSelectDay,
 }: WeeklyTrajectorySvgProps) {
@@ -366,7 +382,7 @@ function WeeklyTrajectorySvg({
       className="h-auto w-full select-none"
       role="img"
       aria-label="7-day multi-system score evolution line chart"
-      onMouseLeave={() => onHoverDay(null)}
+      onMouseLeave={canHover ? () => onHoverDay(null) : undefined}
     >
       {/* Y-axis threshold lines (100, 75 Optimal, 55 Moderate, 0) */}
       {[100, 75, 55, 0].map((tick) => {
@@ -461,8 +477,8 @@ function WeeklyTrajectorySvg({
         return (
           <g
             key={day.dayShort}
-            className="cursor-pointer"
-            onMouseEnter={() => onHoverDay(day.dayIndex)}
+            className="cursor-pointer touch-manipulation"
+            onMouseEnter={canHover ? () => onHoverDay(day.dayIndex) : undefined}
             onClick={() => onSelectDay(day.dayIndex)}
           >
             <rect

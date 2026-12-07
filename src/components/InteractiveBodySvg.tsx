@@ -70,6 +70,7 @@ interface InteractiveBodySvgProps {
   selectedSystem: BodySystemId | 'all';
   hoveredSystem: BodySystemId | null;
   highlightedSystems?: Set<BodySystemId> | null;
+  canHover?: boolean;
   onSelectSystem: (system: BodySystemId | 'all') => void;
   onHoverSystem: (system: BodySystemId | null) => void;
 }
@@ -192,6 +193,7 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
   selectedSystem,
   hoveredSystem,
   highlightedSystems = null,
+  canHover = true,
   onSelectSystem,
   onHoverSystem,
 }: InteractiveBodySvgProps) {
@@ -199,6 +201,13 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
 
   const handleLayerToggle = (system: BodySystemId) => {
     onSelectSystem(selectedSystem === system ? 'all' : system);
+  };
+
+  const handleZoneHover = (system: BodySystemId | null) => {
+    if (!canHover) {
+      return;
+    }
+    onHoverSystem(system);
   };
 
   const handleLayerKeyDown = (
@@ -255,7 +264,7 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
     selectedSystem !== 'all' && hoveredSystem === null ? selectedSystem : null;
 
   return (
-    <div className="relative aspect-[2/3] h-[360px] shrink-0 select-none sm:h-[440px]">
+    <div className="relative aspect-[2/3] h-[340px] shrink-0 select-none sm:h-[420px] xl:h-[440px]">
       {/* Translucent Holographic Anatomical Base Image kept permanently mounted & crisp underneath */}
       {!imgFailed && (
         <img
@@ -509,9 +518,9 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               handleLayerToggle(BodySystemId.Skeletal);
             }}
             onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Skeletal)}
-            onMouseEnter={() => onHoverSystem(BodySystemId.Skeletal)}
-            onMouseLeave={() => onHoverSystem(null)}
-            className="cursor-pointer focus:outline-none"
+            onMouseEnter={() => handleZoneHover(BodySystemId.Skeletal)}
+            onMouseLeave={() => handleZoneHover(null)}
+            className="cursor-pointer touch-manipulation focus:outline-none"
             style={{ pointerEvents: 'all' }}
           >
             <path d="M150 82 L170 82 L170 220 L198 220 L198 262 L122 262 L122 220 L150 220 Z" fill="transparent" />
@@ -528,9 +537,9 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               handleLayerToggle(BodySystemId.Muscular);
             }}
             onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Muscular)}
-            onMouseEnter={() => onHoverSystem(BodySystemId.Muscular)}
-            onMouseLeave={() => onHoverSystem(null)}
-            className="cursor-pointer focus:outline-none"
+            onMouseEnter={() => handleZoneHover(BodySystemId.Muscular)}
+            onMouseLeave={() => handleZoneHover(null)}
+            className="cursor-pointer touch-manipulation focus:outline-none"
             style={{ pointerEvents: 'all' }}
           >
             <ellipse cx="104" cy="150" rx="20" ry="52" transform="rotate(15 104 150)" fill="transparent" />
@@ -550,9 +559,9 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               handleLayerToggle(BodySystemId.Respiratory);
             }}
             onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Respiratory)}
-            onMouseEnter={() => onHoverSystem(BodySystemId.Respiratory)}
-            onMouseLeave={() => onHoverSystem(null)}
-            className="cursor-pointer focus:outline-none"
+            onMouseEnter={() => handleZoneHover(BodySystemId.Respiratory)}
+            onMouseLeave={() => handleZoneHover(null)}
+            className="cursor-pointer touch-manipulation focus:outline-none"
             style={{ pointerEvents: 'all' }}
           >
             <rect x="122" y="102" width="76" height="62" rx="18" fill="transparent" />
@@ -569,12 +578,12 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               handleLayerToggle(BodySystemId.Cardio);
             }}
             onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Cardio)}
-            onMouseEnter={() => onHoverSystem(BodySystemId.Cardio)}
-            onMouseLeave={() => onHoverSystem(null)}
-            className="cursor-pointer focus:outline-none"
+            onMouseEnter={() => handleZoneHover(BodySystemId.Cardio)}
+            onMouseLeave={() => handleZoneHover(null)}
+            className="cursor-pointer touch-manipulation focus:outline-none"
             style={{ pointerEvents: 'all' }}
           >
-            <circle cx="164" cy="134" r="20" fill="transparent" />
+            <circle cx="164" cy="134" r="24" fill="transparent" />
           </g>
 
           {/* Digestive fixed hit area (abdomen) */}
@@ -588,9 +597,9 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               handleLayerToggle(BodySystemId.Digestive);
             }}
             onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Digestive)}
-            onMouseEnter={() => onHoverSystem(BodySystemId.Digestive)}
-            onMouseLeave={() => onHoverSystem(null)}
-            className="cursor-pointer focus:outline-none"
+            onMouseEnter={() => handleZoneHover(BodySystemId.Digestive)}
+            onMouseLeave={() => handleZoneHover(null)}
+            className="cursor-pointer touch-manipulation focus:outline-none"
             style={{ pointerEvents: 'all' }}
           >
             <rect x="128" y="156" width="64" height="72" rx="16" fill="transparent" />
@@ -607,12 +616,12 @@ export const InteractiveBodySvg = memo(function InteractiveBodySvg({
               handleLayerToggle(BodySystemId.Neural);
             }}
             onKeyDown={(e) => handleLayerKeyDown(e, BodySystemId.Neural)}
-            onMouseEnter={() => onHoverSystem(BodySystemId.Neural)}
-            onMouseLeave={() => onHoverSystem(null)}
-            className="cursor-pointer focus:outline-none"
+            onMouseEnter={() => handleZoneHover(BodySystemId.Neural)}
+            onMouseLeave={() => handleZoneHover(null)}
+            className="cursor-pointer touch-manipulation focus:outline-none"
             style={{ pointerEvents: 'all' }}
           >
-            <circle cx="160" cy="46" r="28" fill="transparent" />
+            <circle cx="160" cy="46" r="30" fill="transparent" />
           </g>
         </g>
       </svg>

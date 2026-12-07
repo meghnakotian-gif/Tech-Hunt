@@ -89,7 +89,7 @@ export function WhatIfPanel({
             type="button"
             onClick={onReset}
             disabled={!isActive}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md border px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation md:min-h-[36px] md:px-3 md:py-1.5 ${
               isActive
                 ? 'border-slate-700 bg-[#07090E] text-slate-200 hover:border-slate-600 hover:bg-slate-800/70 cursor-pointer'
                 : 'border-slate-800 bg-[#07090E] text-slate-500 cursor-default'
@@ -103,7 +103,7 @@ export function WhatIfPanel({
             type="button"
             onClick={onApplyToDay}
             disabled={!isActive}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+            className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation md:min-h-[36px] md:px-3.5 md:py-1.5 ${
               isActive
                 ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300 cursor-pointer'
                 : 'border border-slate-800 bg-[#07090E] text-slate-500 cursor-default'
@@ -202,7 +202,7 @@ export function WhatIfPanel({
               onClick={() =>
                 onSelectSystem(selectedSystem === systemId ? 'all' : systemId)
               }
-              className={`flex flex-col items-start px-5 py-4 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 cursor-pointer ${
+              className={`flex min-h-[88px] flex-col items-start px-5 py-4 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 touch-manipulation cursor-pointer ${
                 isSelected
                   ? 'bg-cyan-500/12'
                   : 'bg-transparent hover:bg-slate-800/40'

@@ -4,6 +4,7 @@ import { DailyInputPanel } from './components/DailyInputPanel';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
+import { MobileBottomNav, MobileTabId } from './components/MobileBottomNav';
 import { ModuleOverview } from './components/ModuleOverview';
 import { ScannerViewport } from './components/ScannerViewport';
 import { SystemDetailDrawer } from './components/SystemDetailDrawer';
@@ -32,8 +33,11 @@ import {
   resolveSliceRegion,
   ScannerState,
 } from './engine/twinScannerEngine';
+import { useCanHover } from './utils/useCanHover';
 
 export default function App() {
+  const canHover = useCanHover();
+  const [mobileTab, setMobileTab] = useState<MobileTabId>('scanner');
   const [scannerState, setScannerState] = useState<ScannerState>(() =>
     createInitialScannerState()
   );
@@ -45,16 +49,32 @@ export default function App() {
   const sweepDirectionRef = useRef<1 | -1>(1);
   const hoverTimerRef = useRef<number | null>(null);
 
-  // Debounce hover changes by 80ms so moving across neighbouring zones never flickers
-  const handleHoverSystem = useCallback((next: BodySystemId | null) => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
+  // Debounce hover changes by 80ms on fine-pointer desktops; disabled on mobile/touch
+  const handleHoverSystem = useCallback(
+    (next: BodySystemId | null) => {
+      if (!canHover) {
+        return;
+      }
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+      }
+      hoverTimerRef.current = window.setTimeout(() => {
+        hoverTimerRef.current = null;
+        setHoveredSystem((prev) => (prev === next ? prev : next));
+      }, 80);
+    },
+    [canHover]
+  );
+
+  useEffect(() => {
+    if (!canHover) {
+      if (hoverTimerRef.current !== null) {
+        window.clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      setHoveredSystem(null);
     }
-    hoverTimerRef.current = window.setTimeout(() => {
-      hoverTimerRef.current = null;
-      setHoveredSystem((prev) => (prev === next ? prev : next));
-    }, 80);
-  }, []);
+  }, [canHover]);
 
   useEffect(() => {
     return () => {
@@ -147,6 +167,17 @@ export default function App() {
     setWhatIfOverrides(null);
   };
 
+  const handleSelectMobileTab = (tab: MobileTabId) => {
+    setMobileTab(tab);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleInspectDayOnScanner = (index: number) => {
+    handleSelectDay(index);
+    setMobileTab('scanner');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleToggleScan = () => {
     setScannerState((prev) => ({
       ...prev,
@@ -201,17 +232,19 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#07090E] text-slate-100">
+    <div className="flex min-h-screen flex-col bg-[#07090E] pb-20 text-slate-100 md:pb-0">
       <Header
         isScanning={scannerState.isScanning}
         onToggleScan={handleToggleScan}
       />
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-5 sm:gap-7 sm:px-6 sm:py-6 lg:px-8">
-        {/* Clear First-Screen One-Sentence Intro */}
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-4 py-4 sm:gap-7 sm:px-6 sm:py-6 lg:px-8">
+        {/* Clear First-Screen One-Sentence Intro (shown on Scanner tab on mobile, always on md+) */}
         <section
           aria-label="Application overview"
-          className="flex flex-col gap-1.5 border-b border-slate-800/80 pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-6"
+          className={`${
+            mobileTab === 'scanner' ? 'flex' : 'hidden'
+          } flex-col gap-1.5 border-b border-slate-800/80 pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6 sm:pb-5 md:flex`}
         >
           <p className="max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
             BodyVerse Twin translates your daily sleep, nutrition, movement, screen time, and stress into a live interactive digital twin showing how everyday habits drive six physiological systems.
@@ -223,12 +256,18 @@ export default function App() {
           </div>
         </section>
 
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-stretch">
+        {/* Scanner Tab View (mobile) / Primary Scanner Section (desktop) */}
+        <div
+          className={`${
+            mobileTab === 'scanner' ? 'flex' : 'hidden'
+          } flex-col gap-6 md:flex lg:flex-row lg:items-stretch`}
+        >
           <CalibrationSidebar
             scores={liveEvaluation.scores}
             selectedSystem={selectedSystem}
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
+            canHover={canHover}
             onSelectSystem={setSelectedSystem}
             onHoverSystem={handleHoverSystem}
             onChangeSliceDepth={handleChangeSliceDepth}
@@ -247,6 +286,7 @@ export default function App() {
             sliceSummary={sliceSummary}
             isScanning={scannerState.isScanning}
             isWhatIfActive={isWhatIfActive}
+            canHover={canHover}
             onSelectDay={handleSelectDay}
             onSelectSystem={setSelectedSystem}
             onHoverSystem={handleHoverSystem}
@@ -254,61 +294,95 @@ export default function App() {
           />
         </div>
 
-        <WhatIfPanel
-          baselineDay={baselineDay}
-          overrides={activeOverrides}
-          isActive={isWhatIfActive}
-          baselineScores={baselineEvaluation.scores}
-          simulatedScores={liveEvaluation.scores}
-          deltas={scoreDeltas}
-          selectedSystem={selectedSystem}
-          onChangeOverrides={setWhatIfOverrides}
-          onReset={() => setWhatIfOverrides(null)}
-          onApplyToDay={handleApplyWhatIf}
-          onSelectSystem={setSelectedSystem}
-        />
+        {/* What if? Tab View (mobile) / Always Visible (desktop) */}
+        <div className={`${mobileTab === 'what-if' ? 'block' : 'hidden'} md:block`}>
+          <WhatIfPanel
+            baselineDay={baselineDay}
+            overrides={activeOverrides}
+            isActive={isWhatIfActive}
+            baselineScores={baselineEvaluation.scores}
+            simulatedScores={liveEvaluation.scores}
+            deltas={scoreDeltas}
+            selectedSystem={selectedSystem}
+            onChangeOverrides={setWhatIfOverrides}
+            onReset={() => setWhatIfOverrides(null)}
+            onApplyToDay={handleApplyWhatIf}
+            onSelectSystem={setSelectedSystem}
+          />
+        </div>
 
-        <TwinAdvisorPanel
-          selectedDay={liveDay}
-          evaluation={liveEvaluation}
-          isWhatIfActive={isWhatIfActive}
-        />
+        {/* AI Insights Tab View (mobile) / Always Visible (desktop) */}
+        <div className={`${mobileTab === 'ai-insights' ? 'block' : 'hidden'} md:block`}>
+          <TwinAdvisorPanel
+            selectedDay={liveDay}
+            evaluation={liveEvaluation}
+            isWhatIfActive={isWhatIfActive}
+          />
+        </div>
 
-        <WeeklyEvolutionPanel
-          evolution={weeklyEvolution}
-          selectedDayIndex={selectedDayIndex}
-          selectedSystem={selectedSystem}
-          onSelectDay={handleSelectDay}
-          onSelectSystem={setSelectedSystem}
-        />
+        {/* Daily Log Tab View (mobile) / Always Visible (desktop) */}
+        <div
+          className={`${
+            mobileTab === 'daily-log' ? 'flex' : 'hidden'
+          } flex-col gap-6 md:flex sm:gap-7`}
+        >
+          <div className="order-2 md:order-1">
+            <WeeklyEvolutionPanel
+              evolution={weeklyEvolution}
+              selectedDayIndex={selectedDayIndex}
+              selectedSystem={selectedSystem}
+              canHover={canHover}
+              onSelectDay={handleSelectDay}
+              onInspectDayOnScanner={handleInspectDayOnScanner}
+              onSelectSystem={setSelectedSystem}
+            />
+          </div>
 
-        <DailyInputPanel
-          days={days}
-          selectedDayIndex={selectedDayIndex}
-          onSelectDay={handleSelectDay}
-          onUpdateDay={handleUpdateDay}
-          onResetDay={handleResetDay}
-        />
+          <div className="order-1 md:order-2">
+            <DailyInputPanel
+              days={days}
+              selectedDayIndex={selectedDayIndex}
+              onSelectDay={handleSelectDay}
+              onUpdateDay={handleUpdateDay}
+              onResetDay={handleResetDay}
+            />
+          </div>
 
-        <SystemScoresPanel
-          selectedDay={liveDay}
-          evaluation={liveEvaluation}
-          selectedSystem={selectedSystem}
-          onSelectSystem={setSelectedSystem}
-        />
+          <div className="order-3">
+            <SystemScoresPanel
+              selectedDay={liveDay}
+              evaluation={liveEvaluation}
+              selectedSystem={selectedSystem}
+              onSelectSystem={setSelectedSystem}
+            />
+          </div>
+        </div>
 
-        <ModuleOverview />
+        {/* Module Overview (desktop full page) */}
+        <div className="hidden md:block">
+          <ModuleOverview />
+        </div>
 
-        <EducationalDisclaimer />
+        {/* Educational Disclaimer (Daily Log on mobile, always on desktop) */}
+        <div className={`${mobileTab === 'daily-log' ? 'block' : 'hidden'} md:block`}>
+          <EducationalDisclaimer />
+        </div>
       </main>
 
       <Footer />
+
+      <MobileBottomNav
+        activeTab={mobileTab}
+        isWhatIfActive={isWhatIfActive}
+        onSelectTab={handleSelectMobileTab}
+      />
 
       <SystemDetailDrawer
         system={selectedSystem === 'all' ? null : selectedSystem}
         days={liveDays}
         selectedDayIndex={selectedDayIndex}
         causalLinks={liveEvaluation.causalLinks}
+        canHover={canHover}
         onClose={() => setSelectedSystem('all')}
         onSelectDay={handleSelectDay}
         onSelectSystem={setSelectedSystem}

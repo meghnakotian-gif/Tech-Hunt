@@ -215,7 +215,7 @@ export function TwinAdvisorPanel({
           type="button"
           onClick={() => void handleGenerateExplanation()}
           disabled={isExplaining}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-cyan-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 cursor-pointer"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-cyan-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 touch-manipulation cursor-pointer md:min-h-[40px]"
         >
           {isExplaining ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
@@ -350,7 +350,7 @@ export function TwinAdvisorPanel({
                   setMessages([]);
                   setChatError(null);
                 }}
-                className="inline-flex items-center gap-1 text-xs text-slate-400 transition-colors hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm cursor-pointer"
+                className="inline-flex min-h-[44px] items-center gap-1 px-2 text-xs text-slate-400 transition-colors hover:text-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm touch-manipulation cursor-pointer md:min-h-0 md:px-0"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Clear</span>
@@ -366,7 +366,7 @@ export function TwinAdvisorPanel({
                 type="button"
                 disabled={isSending}
                 onClick={() => void submitQuestion(prompt)}
-                className="min-h-[34px] rounded-md border border-slate-800 bg-[#07090E] px-3 py-1.5 text-xs text-slate-300 whitespace-nowrap transition-colors hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+                className="min-h-[44px] rounded-md border border-slate-800 bg-[#07090E] px-3.5 py-2 text-xs text-slate-300 whitespace-nowrap transition-colors hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px] md:px-3 md:py-1.5"
               >
                 {prompt}
               </button>
@@ -448,12 +448,12 @@ export function TwinAdvisorPanel({
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Why am I tired today?"
               disabled={isSending}
-              className="min-h-[40px] flex-1 rounded-md border border-slate-800 bg-[#07090E] px-3.5 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/70 focus:outline-none focus:ring-1 focus:ring-cyan-400/40 disabled:opacity-60"
+              className="min-h-[44px] flex-1 rounded-md border border-slate-800 bg-[#07090E] px-3.5 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400/70 focus:outline-none focus:ring-1 focus:ring-cyan-400/40 disabled:opacity-60 md:min-h-[40px]"
             />
             <button
               type="submit"
               disabled={isSending || !inputText.trim()}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors hover:bg-cyan-300 disabled:bg-slate-800 disabled:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 whitespace-nowrap shrink-0 transition-colors hover:bg-cyan-300 disabled:bg-slate-800 disabled:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 touch-manipulation cursor-pointer md:min-h-[40px]"
             >
               <Send className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Send</span>
