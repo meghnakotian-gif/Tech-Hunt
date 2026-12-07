@@ -299,7 +299,16 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '256kb' }));
+  const standardJsonParser = express.json({ limit: '256kb' });
+  const faceScanJsonParser = express.json({ limit: '6mb' });
+
+  app.use((req, res, next) => {
+    if (req.path === '/api/twin/face-scan') {
+      faceScanJsonParser(req, res, next);
+      return;
+    }
+    standardJsonParser(req, res, next);
+  });
 
   // Lightweight health endpoint to verify /api routing returns JSON
   app.get('/api/health', (_req, res) => {
@@ -707,6 +716,246 @@ async function startServer() {
       });
 
       res.type('application/json').json({ parsed });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).type('application/json').json({
+        error: formatted.message,
+      });
+    }
+  });
+
+  // Endpoint 4: One-shot Face Scan wellness cue analysis via Gemini Vision (image is never stored or logged)
+  app.post('/api/twin/face-scan', async (req, res) => {
+    try {
+      const { imageBase64, mimeType } = req.body as {
+        imageBase64?: unknown;
+        mimeType?: unknown;
+      };
+
+      if (typeof mimeType !== 'string') {
+        res.status(400).type('application/json').json({
+          error: 'Please upload a valid JPG or PNG image.',
+        });
+        return;
+      }
+
+      const normalizedMime =
+        mimeType.toLowerCase() === 'image/jpg'
+          ? 'image/jpeg'
+          : mimeType.toLowerCase();
+
+      if (normalizedMime !== 'image/jpeg' && normalizedMime !== 'image/png') {
+        res.status(400).type('application/json').json({
+          error: 'Only JPG and PNG photos are supported.',
+        });
+        return;
+      }
+
+      if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
+        res.status(400).type('application/json').json({
+          error: 'No image data was received. Please capture or choose a photo again.',
+        });
+        return;
+      }
+
+      const cleanedBase64 = imageBase64.replace(/\s+/g, '');
+      // Cap encoded image payload at ~5.5MB (~4MB decoded)
+      if (cleanedBase64.length > 5_600_000 || !/^[A-Za-z0-9+/=]+$/.test(cleanedBase64)) {
+        res.status(400).type('application/json').json({
+          error: 'This photo is too large or unreadable. Please try another JPG or PNG photo.',
+        });
+        return;
+      }
+
+      // Verify binary magic bytes match declared JPEG or PNG image type
+      const magicBytes = Buffer.from(cleanedBase64.slice(0, 16), 'base64');
+      const isJpegHeader =
+        magicBytes.length >= 3 &&
+        magicBytes[0] === 0xff &&
+        magicBytes[1] === 0xd8 &&
+        magicBytes[2] === 0xff;
+      const isPngHeader =
+        magicBytes.length >= 4 &&
+        magicBytes[0] === 0x89 &&
+        magicBytes[1] === 0x50 &&
+        magicBytes[2] === 0x4e &&
+        magicBytes[3] === 0x47;
+
+      if (
+        (normalizedMime === 'image/jpeg' && !isJpegHeader) ||
+        (normalizedMime === 'image/png' && !isPngHeader)
+      ) {
+        res.status(400).type('application/json').json({
+          error: 'The file does not look like a valid JPG or PNG image.',
+        });
+        return;
+      }
+
+      const ai = createGeminiClient();
+
+      const FACE_SCAN_INSTRUCTION =
+        'Look at the face and estimate visible tiredness and stress cues: under-eye darkness, puffiness, eye redness, eyelid openness, skin paleness and facial tension. ' +
+        'Be cautious: lighting, makeup and genetics affect these cues. ' +
+        'If the face is not clearly visible, or the image is too dark or blurry, say so and do not guess. ' +
+        "Return ONLY JSON: { faceDetected: boolean, imageQuality: 'good'|'poor', cues: [{name, level: 'low'|'medium'|'high', note}], overallTiredness: 0-100, overallStress: 0-100, confidence: 'low'|'medium'|'high', summary: 'two short simple sentences' }. " +
+        'Never diagnose.';
+
+      const normalizeLevel = (value: unknown): 'low' | 'medium' | 'high' => {
+        const lower = typeof value === 'string' ? value.toLowerCase().trim() : '';
+        if (lower === 'high' || lower === 'medium' || lower === 'low') {
+          return lower;
+        }
+        return 'low';
+      };
+
+      const clampScore = (value: unknown): number => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+          return 0;
+        }
+        return Math.max(0, Math.min(100, Math.round(value)));
+      };
+
+      const result = await withGeminiRetry(async () => {
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: normalizedMime,
+                  data: cleanedBase64,
+                },
+              },
+              {
+                text: FACE_SCAN_INSTRUCTION,
+              },
+            ],
+          },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            systemInstruction: FACE_SCAN_INSTRUCTION,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                faceDetected: {
+                  type: Type.BOOLEAN,
+                  description: 'True only if a human face is clearly visible in the photo.',
+                },
+                imageQuality: {
+                  type: Type.STRING,
+                  enum: ['good', 'poor'],
+                  description: 'good if lighting and focus allow cue estimation; poor if too dark, blurry, or obscured.',
+                },
+                cues: {
+                  type: Type.ARRAY,
+                  description:
+                    'Visible tiredness and stress cues: Under-eye darkness, Puffiness, Eye redness, Eyelid openness, Skin paleness, Facial tension.',
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      name: { type: Type.STRING },
+                      level: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
+                      note: { type: Type.STRING },
+                    },
+                    required: ['name', 'level', 'note'],
+                  },
+                },
+                overallTiredness: {
+                  type: Type.INTEGER,
+                  description: 'Estimated visible tiredness cue score from 0 to 100.',
+                },
+                overallStress: {
+                  type: Type.INTEGER,
+                  description: 'Estimated visible facial tension/stress cue score from 0 to 100.',
+                },
+                confidence: {
+                  type: Type.STRING,
+                  enum: ['low', 'medium', 'high'],
+                  description: 'Confidence in the visual estimate given lighting and clarity.',
+                },
+                summary: {
+                  type: Type.STRING,
+                  description: 'Two short simple sentences summarizing visible cues without diagnosing.',
+                },
+              },
+              required: [
+                'faceDetected',
+                'imageQuality',
+                'cues',
+                'overallTiredness',
+                'overallStress',
+                'confidence',
+                'summary',
+              ],
+            },
+          },
+        });
+
+        const rawText = (response.text ?? '')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+
+        if (!rawText) {
+          throw new Error('Empty response received from Gemini.');
+        }
+
+        const parsed = JSON.parse(rawText) as {
+          faceDetected?: unknown;
+          imageQuality?: unknown;
+          cues?: unknown;
+          overallTiredness?: unknown;
+          overallStress?: unknown;
+          confidence?: unknown;
+          summary?: unknown;
+        };
+
+        const faceDetected = Boolean(parsed.faceDetected);
+        const imageQuality =
+          typeof parsed.imageQuality === 'string' &&
+          parsed.imageQuality.toLowerCase().trim() === 'good'
+            ? 'good'
+            : 'poor';
+
+        const cues = Array.isArray(parsed.cues)
+          ? parsed.cues
+              .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === 'object')
+              .map((c) => ({
+                name:
+                  typeof c.name === 'string' && c.name.trim()
+                    ? c.name.trim().slice(0, 60)
+                    : 'Visual cue',
+                level: normalizeLevel(c.level),
+                note:
+                  typeof c.note === 'string' && c.note.trim()
+                    ? c.note.trim().slice(0, 180)
+                    : 'Subtle appearance in current lighting.',
+              }))
+              .slice(0, 8)
+          : [];
+
+        const summary =
+          typeof parsed.summary === 'string' && parsed.summary.trim()
+            ? parsed.summary.trim().slice(0, 400)
+            : faceDetected && imageQuality === 'good'
+              ? 'Visible facial cues were estimated from your photo. Lighting and expression can influence these signs.'
+              : 'Your face could not be read clearly enough to estimate visual cues.';
+
+        return {
+          faceDetected,
+          imageQuality,
+          cues,
+          overallTiredness: faceDetected && imageQuality === 'good' ? clampScore(parsed.overallTiredness) : 0,
+          overallStress: faceDetected && imageQuality === 'good' ? clampScore(parsed.overallStress) : 0,
+          confidence: faceDetected && imageQuality === 'good' ? normalizeLevel(parsed.confidence) : 'low',
+          summary,
+        };
+      });
+
+      res.type('application/json').json({ result });
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).type('application/json').json({

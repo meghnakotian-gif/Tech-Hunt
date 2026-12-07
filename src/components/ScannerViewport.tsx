@@ -7,7 +7,9 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type RefObject,
 } from 'react';
+import { ChevronRight, ScanFace } from 'lucide-react';
 import { DailyBiometricLog } from '../data/demoProfile';
 import { ScanPlaneId } from '../data/scannerConfig';
 import {
@@ -25,8 +27,14 @@ import {
   projectCrosshairCoordinates,
 } from '../engine/twinScannerEngine';
 import {
+  compareFaceScanWithDay,
+  FaceScanResult,
+} from '../utils/faceScanTwinCompare';
+import { SYSTEM_ICON_ITEMS } from './CalibrationSidebar';
+import {
   getScoreVisualTone,
   InteractiveBodySvg,
+  ProjectedHotspotMap,
 } from './InteractiveBodySvg';
 
 interface ScannerViewportProps {
@@ -42,10 +50,12 @@ interface ScannerViewportProps {
   isScanning: boolean;
   isWhatIfActive?: boolean;
   canHover: boolean;
+  faceScanResult: FaceScanResult | null;
   onSelectDay: (index: number) => void;
   onSelectSystem: (system: BodySystemId | 'all') => void;
   onHoverSystem: (system: BodySystemId | null) => void;
   onSelectSliceDepth: (depth: number) => void;
+  onOpenFaceScan: () => void;
 }
 
 interface AnchorPoint {
@@ -56,9 +66,8 @@ interface AnchorPoint {
 interface MeasuredAnchors {
   width: number;
   height: number;
+  bodyCanvasOffset: AnchorPoint;
   cards: Partial<Record<LifestyleCategory, AnchorPoint>>;
-  systemsLeft: Partial<Record<BodySystemId, AnchorPoint>>;
-  systemsRight: Partial<Record<BodySystemId, AnchorPoint>>;
 }
 
 interface ComputedCausalPath {
@@ -72,6 +81,44 @@ interface ComputedCausalPath {
   endY: number;
   midX: number;
   midY: number;
+  targetVisibility: number;
+}
+
+/**
+ * Builds a smooth Bezier curve flowing gracefully from a top lifestyle card
+ * connector dot down into the live projected 3D organ hotspot.
+ */
+function buildCausalCurveGeometry(
+  start: AnchorPoint,
+  end: AnchorPoint,
+  edgeIndex: number
+): {
+  pathData: string;
+  endX: number;
+  endY: number;
+  midX: number;
+  midY: number;
+} {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const subtleSpread = ((edgeIndex % 3) - 1) * 14;
+
+  const cx1 = start.x + dx * 0.14 + subtleSpread;
+  const cy1 = start.y + Math.max(46, dy * 0.42);
+  const cx2 = end.x - dx * 0.16;
+  const cy2 = end.y - Math.max(36, dy * 0.34);
+
+  const pathData = `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
+  const midX = 0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
+  const midY = 0.125 * start.y + 0.375 * cy1 + 0.375 * cy2 + 0.125 * end.y;
+
+  return {
+    pathData,
+    endX: end.x,
+    endY: end.y,
+    midX,
+    midY,
+  };
 }
 
 const RESIZE_DEBOUNCE_MS = 120;
@@ -115,13 +162,14 @@ function areMeasuredAnchorsEqual(
   return (
     Math.abs(prev.width - next.width) <= 0.5 &&
     Math.abs(prev.height - next.height) <= 0.5 &&
-    areAnchorMapsEqual(prev.cards, next.cards) &&
-    areAnchorMapsEqual(prev.systemsLeft, next.systemsLeft) &&
-    areAnchorMapsEqual(prev.systemsRight, next.systemsRight)
+    Math.abs(prev.bodyCanvasOffset.x - next.bodyCanvasOffset.x) <= 0.5 &&
+    Math.abs(prev.bodyCanvasOffset.y - next.bodyCanvasOffset.y) <= 0.5 &&
+    areAnchorMapsEqual(prev.cards, next.cards)
   );
 }
 
 interface CausalLinksOverlayProps {
+  svgRef: RefObject<SVGSVGElement | null>;
   width: number;
   height: number;
   paths: ComputedCausalPath[];
@@ -129,12 +177,8 @@ interface CausalLinksOverlayProps {
   activeCategory: LifestyleCategory | null;
 }
 
-/**
- * Memoized SVG overlay rendering precomputed curved causal paths.
- * Never recalculates path geometry on hover or crosshair movement, and skips
- * re-renders completely when only crosshair or scan-beam elevation changes.
- */
 const CausalLinksOverlay = memo(function CausalLinksOverlay({
+  svgRef,
   width,
   height,
   paths,
@@ -149,6 +193,7 @@ const CausalLinksOverlay = memo(function CausalLinksOverlay({
 
   return (
     <svg
+      ref={svgRef}
       aria-hidden="true"
       width={width}
       height={height}
@@ -170,83 +215,88 @@ const CausalLinksOverlay = memo(function CausalLinksOverlay({
           (focusedSystem !== null && item.system === focusedSystem) ||
           (activeCategory !== null && item.category === activeCategory);
 
+        const visFactor = 0.22 + 0.78 * item.targetVisibility;
+
         return (
           <g
             key={item.key}
+            data-causal-edge-group={item.key}
             style={{
-              opacity: hasFocusContext ? (isEdgeHighlighted ? 1 : 0.08) : 0.44,
+              opacity: hasFocusContext ? (isEdgeHighlighted ? 1 : 0.06) : 0.28,
               willChange: 'opacity',
               transition: 'opacity 180ms ease-out',
             }}
           >
-            {/* Static filtered highlight halo toggled purely by CSS opacity */}
-            <path
-              d={item.pathData}
-              fill="none"
-              stroke={item.strokeColor}
-              strokeWidth="3.2"
-              filter="url(#causal-line-glow)"
-              style={{
-                opacity: isEdgeHighlighted ? 0.28 : 0,
-                willChange: 'opacity',
-                transition: 'opacity 180ms ease-out',
-              }}
-            />
-
-            {/* Animated flowing curved dashed causal line terminating right on target zone */}
-            <path
-              d={item.pathData}
-              fill="none"
-              stroke={item.strokeColor}
-              strokeWidth={isEdgeHighlighted ? '2.1' : '1.4'}
-              strokeLinecap="round"
-              className={
-                isEdgeHighlighted
-                  ? 'causal-line-flow-active'
-                  : 'causal-line-flow'
-              }
-            />
-
-            {/* Crisp target termination ring directly on the organ zone edge */}
-            <circle
-              cx={item.endX}
-              cy={item.endY}
-              r={isEdgeHighlighted ? '4' : '2.4'}
-              fill="#070A12"
-              stroke={item.strokeColor}
-              strokeWidth={isEdgeHighlighted ? '2' : '1.4'}
-            />
-
-            {/* Compact tabular delta marker toggled via GPU-composited opacity */}
-            <g
-              transform={`translate(${item.midX}, ${item.midY})`}
-              style={{
-                opacity: isEdgeHighlighted ? 1 : 0,
-                willChange: 'opacity',
-                transition: 'opacity 160ms ease-out',
-              }}
-            >
-              <rect
-                x="-18"
-                y="-9"
-                width="36"
-                height="18"
-                rx="3"
-                fill="#07090E"
+            <g data-causal-vis={item.key} opacity={visFactor}>
+              <path
+                data-causal-glow={item.key}
+                d={item.pathData}
+                fill="none"
                 stroke={item.strokeColor}
-                strokeWidth="1"
+                strokeWidth="3.2"
+                filter="url(#causal-line-glow)"
+                style={{
+                  opacity: isEdgeHighlighted ? 0.3 : 0,
+                  willChange: 'opacity',
+                  transition: 'opacity 180ms ease-out',
+                }}
               />
-              <text
-                x="0"
-                y="3.5"
-                textAnchor="middle"
-                fill={item.strokeColor}
-                fontSize="10"
-                fontWeight="600"
-                fontFamily="JetBrains Mono, monospace"
+
+              <path
+                data-causal-main={item.key}
+                d={item.pathData}
+                fill="none"
+                stroke={item.strokeColor}
+                strokeWidth={isEdgeHighlighted ? '2.1' : '1.3'}
+                strokeLinecap="round"
+                className={
+                  isEdgeHighlighted
+                    ? 'causal-line-flow-active'
+                    : 'causal-line-flow'
+                }
+              />
+
+              <circle
+                data-causal-end={item.key}
+                cx={item.endX}
+                cy={item.endY}
+                r={isEdgeHighlighted ? '4' : '2.2'}
+                fill="#060B18"
+                stroke={item.strokeColor}
+                strokeWidth={isEdgeHighlighted ? '2' : '1.3'}
+              />
+
+              <g
+                data-causal-mid={item.key}
+                transform={`translate(${item.midX}, ${item.midY})`}
+                style={{
+                  opacity: isEdgeHighlighted ? 1 : 0,
+                  willChange: 'opacity',
+                  transition: 'opacity 160ms ease-out',
+                }}
               >
-                {item.netDelta >= 0 ? `+${item.netDelta}` : item.netDelta}
-              </text>
+                <rect
+                  x="-18"
+                  y="-9"
+                  width="36"
+                  height="18"
+                  rx="3"
+                  fill="#060D1E"
+                  stroke={item.strokeColor}
+                  strokeWidth="1"
+                />
+                <text
+                  x="0"
+                  y="3.5"
+                  textAnchor="middle"
+                  fill={item.strokeColor}
+                  fontSize="10"
+                  fontWeight="600"
+                  fontFamily="JetBrains Mono, monospace"
+                >
+                  {item.netDelta >= 0 ? `+${item.netDelta}` : item.netDelta}
+                </text>
+              </g>
             </g>
           </g>
         );
@@ -268,28 +318,31 @@ export function ScannerViewport({
   isScanning,
   isWhatIfActive = false,
   canHover,
+  faceScanResult,
   onSelectDay,
   onSelectSystem,
   onHoverSystem,
   onSelectSliceDepth,
+  onOpenFaceScan,
 }: ScannerViewportProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const causalSvgRef = useRef<SVGSVGElement | null>(null);
   const crosshairXRef = useRef<HTMLElement | null>(null);
   const crosshairYRef = useRef<HTMLElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const categoryHoverTimerRef = useRef<number | null>(null);
+  const projectedHotspotsRef = useRef<ProjectedHotspotMap | null>(null);
 
   const [hoveredCategory, setHoveredCategory] = useState<LifestyleCategory | null>(null);
   const [lockedCategory, setLockedCategory] = useState<LifestyleCategory | null>(null);
+  const [hasInitialHotspots, setHasInitialHotspots] = useState<boolean>(false);
   const [anchors, setAnchors] = useState<MeasuredAnchors>({
     width: 0,
     height: 0,
+    bodyCanvasOffset: { x: 0, y: 0 },
     cards: {},
-    systemsLeft: {},
-    systemsRight: {},
   });
 
-  // Debounce lifestyle card hover by 80ms on desktop; disabled on touch/mobile
   const handleHoverCategory = useCallback(
     (next: LifestyleCategory | null) => {
       if (!canHover) {
@@ -324,28 +377,6 @@ export function ScannerViewport({
   }, []);
 
   const lifestyleCards = useMemo(() => buildLifestyleCards(selectedDay), [selectedDay]);
-  const cardSideByCategory = useMemo(() => {
-    const map: Record<LifestyleCategory, 'left' | 'right'> = {
-      [LifestyleCategory.Sleep]: 'left',
-      [LifestyleCategory.Food]: 'left',
-      [LifestyleCategory.Movement]: 'left',
-      [LifestyleCategory.ScreenTime]: 'right',
-      [LifestyleCategory.Stress]: 'right',
-    };
-    for (const card of lifestyleCards) {
-      map[card.category] = card.side;
-    }
-    return map;
-  }, [lifestyleCards]);
-
-  const leftCards = useMemo(
-    () => lifestyleCards.filter((card) => card.side === 'left'),
-    [lifestyleCards]
-  );
-  const rightCards = useMemo(
-    () => lifestyleCards.filter((card) => card.side === 'right'),
-    [lifestyleCards]
-  );
   const causalEdges = useMemo(
     () => aggregateCausalEdges(causalLinks),
     [causalLinks]
@@ -355,7 +386,6 @@ export function ScannerViewport({
   const focusedSystem: BodySystemId | null =
     hoveredSystem ?? (selectedSystem !== 'all' ? selectedSystem : null);
 
-  // Systems highlighted when hovering/selecting a lifestyle input card
   const highlightedSystemsByCard = useMemo(() => {
     if (!activeCategory) {
       return null;
@@ -377,8 +407,6 @@ export function ScannerViewport({
 
     const stageRect = stageEl.getBoundingClientRect();
     const nextCards: Partial<Record<LifestyleCategory, AnchorPoint>> = {};
-    const nextSystemsLeft: Partial<Record<BodySystemId, AnchorPoint>> = {};
-    const nextSystemsRight: Partial<Record<BodySystemId, AnchorPoint>> = {};
 
     const cardEls = stageEl.querySelectorAll<HTMLElement>('[data-card-anchor]');
     cardEls.forEach((el) => {
@@ -387,48 +415,29 @@ export function ScannerViewport({
         return;
       }
       const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        return;
+      }
       nextCards[key] = {
         x: rect.left - stageRect.left + rect.width / 2,
         y: rect.top - stageRect.top + rect.height / 2,
       };
     });
 
-    const leftSystemEls = stageEl.querySelectorAll<SVGElement>(
-      '[data-system-anchor-left]'
-    );
-    leftSystemEls.forEach((el) => {
-      const key = el.dataset.systemAnchorLeft as BodySystemId | undefined;
-      if (!key) {
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      nextSystemsLeft[key] = {
-        x: rect.left - stageRect.left + rect.width / 2,
-        y: rect.top - stageRect.top + rect.height / 2,
-      };
-    });
-
-    const rightSystemEls = stageEl.querySelectorAll<SVGElement>(
-      '[data-system-anchor-right]'
-    );
-    rightSystemEls.forEach((el) => {
-      const key = el.dataset.systemAnchorRight as BodySystemId | undefined;
-      if (!key) {
-        return;
-      }
-      const rect = el.getBoundingClientRect();
-      nextSystemsRight[key] = {
-        x: rect.left - stageRect.left + rect.width / 2,
-        y: rect.top - stageRect.top + rect.height / 2,
-      };
-    });
+    const canvasEl = stageEl.querySelector<HTMLElement>('[data-body-3d-canvas]');
+    const canvasRect = canvasEl?.getBoundingClientRect();
+    const bodyCanvasOffset: AnchorPoint = canvasRect
+      ? {
+          x: canvasRect.left - stageRect.left,
+          y: canvasRect.top - stageRect.top,
+        }
+      : { x: 0, y: 0 };
 
     const measured: MeasuredAnchors = {
       width: stageRect.width,
       height: stageRect.height,
+      bodyCanvasOffset,
       cards: nextCards,
-      systemsLeft: nextSystemsLeft,
-      systemsRight: nextSystemsRight,
     };
 
     setAnchors((prev) =>
@@ -436,7 +445,6 @@ export function ScannerViewport({
     );
   }, []);
 
-  // Measure once on mount and recompute ONLY via a debounced ResizeObserver
   useLayoutEffect(() => {
     measureAnchors();
     const rafId = window.requestAnimationFrame(measureAnchors);
@@ -467,52 +475,103 @@ export function ScannerViewport({
     };
   }, [measureAnchors]);
 
-  // Compute all curved causal line geometry ONCE per layout or causal-edge change
+  const anchorsRef = useRef(anchors);
+  const causalEdgesRef = useRef(causalEdges);
+  anchorsRef.current = anchors;
+  causalEdgesRef.current = causalEdges;
+
+  const handleHotspotsProjected = useCallback((projected: ProjectedHotspotMap) => {
+    const isFirst = projectedHotspotsRef.current === null;
+    projectedHotspotsRef.current = projected;
+    if (isFirst) {
+      setHasInitialHotspots(true);
+      return;
+    }
+
+    const svgEl = causalSvgRef.current;
+    const currentAnchors = anchorsRef.current;
+    if (!svgEl || currentAnchors.width <= 0) {
+      return;
+    }
+
+    const { bodyCanvasOffset, cards } = currentAnchors;
+    const edges = causalEdgesRef.current;
+
+    for (let i = 0; i < edges.length; i++) {
+      const edge = edges[i];
+      const start = cards[edge.category];
+      const hotspot = projected[edge.system];
+      if (!start || !hotspot) {
+        continue;
+      }
+
+      const end: AnchorPoint = {
+        x: bodyCanvasOffset.x + hotspot.x,
+        y: bodyCanvasOffset.y + hotspot.y,
+      };
+      const geom = buildCausalCurveGeometry(start, end, i);
+      const key = `${edge.category}-${edge.system}`;
+
+      const glowPath = svgEl.querySelector<SVGPathElement>(
+        `[data-causal-glow="${key}"]`
+      );
+      const mainPath = svgEl.querySelector<SVGPathElement>(
+        `[data-causal-main="${key}"]`
+      );
+      const endCircle = svgEl.querySelector<SVGCircleElement>(
+        `[data-causal-end="${key}"]`
+      );
+      const midGroup = svgEl.querySelector<SVGGElement>(
+        `[data-causal-mid="${key}"]`
+      );
+      const visGroup = svgEl.querySelector<SVGGElement>(
+        `[data-causal-vis="${key}"]`
+      );
+
+      if (glowPath) {
+        glowPath.setAttribute('d', geom.pathData);
+      }
+      if (mainPath) {
+        mainPath.setAttribute('d', geom.pathData);
+      }
+      if (endCircle) {
+        endCircle.setAttribute('cx', geom.endX.toFixed(1));
+        endCircle.setAttribute('cy', geom.endY.toFixed(1));
+      }
+      if (midGroup) {
+        midGroup.setAttribute(
+          'transform',
+          `translate(${geom.midX.toFixed(1)}, ${geom.midY.toFixed(1)})`
+        );
+      }
+      if (visGroup) {
+        const visFactor = 0.22 + 0.78 * hotspot.visibility;
+        visGroup.setAttribute('opacity', visFactor.toFixed(2));
+      }
+    }
+  }, []);
+
   const computedCausalPaths = useMemo<ComputedCausalPath[]>(() => {
-    if (anchors.width <= 0 || anchors.height <= 0) {
+    const projected = projectedHotspotsRef.current;
+    if (anchors.width <= 0 || anchors.height <= 0 || !projected || !hasInitialHotspots) {
       return [];
     }
 
     const result: ComputedCausalPath[] = [];
 
     causalEdges.forEach((edge, edgeIndex) => {
-      const side = cardSideByCategory[edge.category];
       const start = anchors.cards[edge.category];
-      const end =
-        side === 'left'
-          ? anchors.systemsLeft[edge.system]
-          : anchors.systemsRight[edge.system];
+      const hotspot = projected[edge.system];
 
-      if (!start || !end) {
+      if (!start || !hotspot) {
         return;
       }
 
-      // Ensure the curve always flows inward from the card to its near-side organ zone
-      if (side === 'left' && end.x <= start.x) {
-        return;
-      }
-      if (side === 'right' && end.x >= start.x) {
-        return;
-      }
-
-      const dx = end.x - start.x;
-      const dy = end.y - start.y;
-
-      const curveBow =
-        Math.abs(dy) < 28
-          ? edgeIndex % 2 === 0
-            ? -24
-            : 24
-          : Math.sign(dy) * Math.min(26, Math.abs(dy) * 0.16);
-
-      const cx1 = start.x + dx * 0.42;
-      const cy1 = start.y + curveBow;
-      const cx2 = end.x - dx * 0.34;
-      const cy2 = end.y - curveBow * 0.35;
-
-      const pathData = `M ${start.x} ${start.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${end.x} ${end.y}`;
-      const midX = 0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
-      const midY = 0.125 * start.y + 0.375 * cy1 + 0.375 * cy2 + 0.125 * end.y;
+      const end: AnchorPoint = {
+        x: anchors.bodyCanvasOffset.x + hotspot.x,
+        y: anchors.bodyCanvasOffset.y + hotspot.y,
+      };
+      const geom = buildCausalCurveGeometry(start, end, edgeIndex);
 
       result.push({
         key: `${edge.category}-${edge.system}`,
@@ -520,18 +579,17 @@ export function ScannerViewport({
         system: edge.system,
         netDelta: edge.netDelta,
         strokeColor: getEdgeStrokeColor(edge.netDelta),
-        pathData,
-        endX: end.x,
-        endY: end.y,
-        midX,
-        midY,
+        pathData: geom.pathData,
+        endX: geom.endX,
+        endY: geom.endY,
+        midX: geom.midX,
+        midY: geom.midY,
+        targetVisibility: hotspot.visibility,
       });
     });
 
     return result;
-  }, [anchors, causalEdges, cardSideByCategory]);
-
-  const redrawKey = `${selectedDay.id}-${selectedDayIndex}`;
+  }, [anchors, causalEdges, hasInitialHotspots]);
 
   const inspectedScore = focusedSystem ? scores[focusedSystem] : null;
   const inspectedTone =
@@ -552,7 +610,6 @@ export function ScannerViewport({
     [activeCategory, lifestyleCards]
   );
 
-  // Imperative crosshair & 16px-offset tooltip positioning via refs/CSS vars — desktop fine pointer only
   const handleMouseMove = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       if (!canHover) {
@@ -584,7 +641,6 @@ export function ScannerViewport({
         crosshairYRef.current.textContent = `${reading.verticalMm} mm`;
       }
 
-      // Offset floating hover label 16px from pointer via CSS variables so React re-renders never reset it
       const tooltipEl = tooltipRef.current;
       const tipW = tooltipEl?.offsetWidth || 128;
       const tipH = tooltipEl?.offsetHeight || 28;
@@ -625,6 +681,17 @@ export function ScannerViewport({
     [canHover, lockedCategory, onSelectSliceDepth]
   );
 
+  const faceScanComparison = useMemo(() => {
+    if (
+      !faceScanResult ||
+      !faceScanResult.faceDetected ||
+      faceScanResult.imageQuality !== 'good'
+    ) {
+      return null;
+    }
+    return compareFaceScanWithDay(faceScanResult, selectedDay);
+  }, [faceScanResult, selectedDay]);
+
   const renderLifestyleCard = (
     card: LifestyleCardData,
     variant: 'desktop' | 'mobile'
@@ -655,8 +722,8 @@ export function ScannerViewport({
 
     const sizeClass =
       variant === 'mobile'
-        ? 'w-[178px] snap-start touch-manipulation'
-        : 'w-full md:w-[172px] xl:w-[206px]';
+        ? 'w-[168px] h-[82px] snap-start touch-manipulation'
+        : 'w-full h-[76px]';
 
     return (
       <button
@@ -673,68 +740,56 @@ export function ScannerViewport({
           variant === 'desktop' ? () => handleHoverCategory(null) : undefined
         }
         aria-pressed={lockedCategory === card.category}
-        className={`relative z-20 box-border flex h-[96px] shrink-0 flex-col justify-between overflow-hidden rounded-md border bg-[#0B0F19] px-3.5 py-2.5 text-left transition-[border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${sizeClass} ${
+        className={`relative z-20 box-border flex shrink-0 flex-col justify-between overflow-visible rounded-lg border bg-[#081227]/95 px-2.5 py-2 text-left transition-[border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${sizeClass} ${
           isCardActive
-            ? 'border-cyan-400/80 opacity-100'
+            ? 'border-cyan-400/85 opacity-100 shadow-[0_0_16px_rgba(34,211,238,0.16)]'
             : isCardDimmed
-              ? 'border-slate-800 opacity-45 md:hover:opacity-85'
-              : 'border-slate-800 opacity-100 md:hover:border-slate-700'
+              ? 'border-slate-800/80 opacity-45 md:hover:opacity-85'
+              : 'border-cyan-500/20 opacity-100 md:hover:border-cyan-400/50'
         }`}
       >
-        {/* Static connector anchor port on the edge facing the human body (desktop only) */}
+        {/* Bottom-center connector anchor port facing down toward the 3D hologram */}
         {variant === 'desktop' && (
           <span
             data-card-anchor={card.category}
             aria-hidden="true"
-            className={`pointer-events-none absolute top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full border md:block ${portColorClass} ${
-              card.side === 'left' ? '-right-1.5' : '-left-1.5'
-            }`}
+            className={`pointer-events-none absolute -bottom-1.5 left-1/2 hidden h-2.5 w-2.5 -translate-x-1/2 rounded-full border md:block ${portColorClass}`}
           />
         )}
 
-        {/* Fixed single-line header */}
-        <div className="flex h-5 items-baseline justify-between gap-2 leading-5">
-          <span className="truncate text-xs font-semibold tracking-wide text-slate-200 whitespace-nowrap">
+        <div className="flex h-4 items-baseline justify-between gap-1.5 leading-4">
+          <span className="truncate text-[11px] font-semibold tracking-wide text-slate-200 whitespace-nowrap">
             {card.title}
           </span>
-          <span className="font-mono text-xs font-semibold tabular-nums text-cyan-300 whitespace-nowrap shrink-0">
+          <span className="font-mono text-[11px] font-semibold tabular-nums text-cyan-300 whitespace-nowrap shrink-0">
             {card.primaryMetric}
           </span>
         </div>
 
-        {/* Fixed single-line secondary metric */}
-        <div className="h-4 truncate font-mono text-[11px] leading-4 text-slate-400">
+        <div className="h-3.5 truncate font-mono text-[10px] leading-3.5 text-slate-400">
           {card.secondaryMetric}
         </div>
 
-        {/* Fixed-height reserved footer slot with overlaid active system tag (zero layout shift) */}
-        <div className="relative h-5 shrink-0 border-t border-slate-800/80 pt-1 font-mono text-[10px] leading-4 tabular-nums">
-          {/* Default summary layer */}
+        <div className="relative h-4 shrink-0 border-t border-cyan-500/15 pt-0.5 font-mono text-[10px] leading-3.5 tabular-nums">
           <div
-            className="absolute inset-x-0 top-1 flex items-center justify-between gap-2 transition-opacity duration-150"
+            className="absolute inset-x-0 top-0.5 flex items-center justify-between gap-1 transition-opacity duration-150"
             style={{
               opacity: matchingSystemEdge ? 0 : 1,
               willChange: 'opacity',
             }}
           >
             <span className="truncate text-slate-500">
-              {cardEdges.length}{' '}
-              {cardEdges.length === 1 ? 'system link' : 'system links'}
+              {cardEdges.length} {cardEdges.length === 1 ? 'link' : 'links'}
             </span>
             {cardEdges.length > 0 && (
-              <span
-                className={
-                  totalNet < 0 ? 'text-amber-300' : 'text-emerald-400'
-                }
-              >
+              <span className={totalNet < 0 ? 'text-amber-300' : 'text-emerald-400'}>
                 {totalNet >= 0 ? `+${totalNet}` : totalNet}
               </span>
             )}
           </div>
 
-          {/* Focused system tag overlay inside reserved space */}
           <div
-            className="absolute inset-x-0 top-1 flex items-center justify-between gap-2 transition-opacity duration-150"
+            className="absolute inset-x-0 top-0.5 flex items-center justify-between gap-1 transition-opacity duration-150"
             style={{
               opacity: matchingSystemEdge ? 1 : 0,
               willChange: 'opacity',
@@ -765,14 +820,72 @@ export function ScannerViewport({
     );
   };
 
+  const renderVisualCueCard = (variant: 'desktop' | 'mobile') => {
+    const sizeClass =
+      variant === 'mobile'
+        ? 'w-[168px] h-[82px] snap-start touch-manipulation'
+        : 'w-full h-[76px]';
+
+    const hasResult = faceScanResult !== null && faceScanComparison !== null;
+    const tiredTone = hasResult
+      ? faceScanResult.overallTiredness > 65
+        ? 'text-rose-400'
+        : faceScanResult.overallTiredness > 35
+          ? 'text-amber-300'
+          : 'text-emerald-400'
+      : 'text-cyan-300';
+
+    return (
+      <button
+        key={`${variant}-visual-cue`}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpenFaceScan();
+        }}
+        className={`relative z-20 box-border flex shrink-0 flex-col justify-between overflow-hidden rounded-lg border bg-[#081227]/95 px-2.5 py-2 text-left transition-[border-color,opacity] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${sizeClass} ${
+          hasResult
+            ? 'border-cyan-400/55 hover:border-cyan-300'
+            : 'border-dashed border-cyan-500/35 hover:border-cyan-400/80'
+        }`}
+      >
+        <div className="flex h-4 items-baseline justify-between gap-1.5 leading-4">
+          <span className="truncate text-[11px] font-semibold tracking-wide text-slate-200 whitespace-nowrap">
+            Visual cue
+          </span>
+          <span
+            className={`font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0 ${tiredTone}`}
+          >
+            {hasResult ? `Tired ${faceScanResult.overallTiredness}` : 'Scan'}
+          </span>
+        </div>
+
+        <div className="h-3.5 truncate font-mono text-[10px] leading-3.5 text-slate-400">
+          {hasResult
+            ? `Stress ${faceScanResult.overallStress} · ${faceScanComparison.shortTag}`
+            : 'Face tiredness check'}
+        </div>
+
+        <div className="flex h-4 shrink-0 items-center justify-between gap-1 border-t border-cyan-500/15 pt-0.5 font-mono text-[10px] leading-3.5 tabular-nums">
+          <span className="truncate text-slate-500">
+            {hasResult ? 'Estimate' : 'Not stored'}
+          </span>
+          <span className="shrink-0 text-cyan-300">
+            {hasResult ? 'View' : 'Open'}
+          </span>
+        </div>
+      </button>
+    );
+  };
+
   return (
     <section
       id="scanner"
       aria-label="Interactive human digital twin scanner"
-      className="flex flex-1 flex-col rounded-lg border border-slate-800 bg-[#0A0E17]"
+      className="order-1 flex flex-1 flex-col rounded-xl border border-cyan-500/25 bg-[#070E20] shadow-[0_0_40px_rgba(8,47,73,0.22)] lg:order-none"
     >
-      {/* Top Viewport Header & Quick Day Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 px-5 py-4">
+      {/* Top Viewport Header, Face Scan Trigger & Quick 7-Day Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-cyan-500/20 px-5 py-4">
         <div className="min-w-0">
           <h1 className="font-display text-xl font-semibold tracking-tight text-slate-100 sm:text-2xl">
             Digital Twin Body Scanner
@@ -796,54 +909,64 @@ export function ScannerViewport({
           </div>
         </div>
 
-        {/* Quick 7-Day Switcher right above the body so redraw is visible instantly */}
-        <div
-          role="tablist"
-          aria-label="Quick day selector"
-          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-md bg-[#07090E] p-1 scrollbar-none"
-        >
-          {days.map((day, index) => {
-            const active = index === selectedDayIndex;
-            return (
-              <button
-                key={day.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onSelectDay(index)}
-                className={`min-h-[44px] min-w-[44px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px] md:min-w-0 ${
-                  active
-                    ? 'bg-slate-800 text-cyan-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {day.dayShort}
-              </button>
-            );
-          })}
+        <div className="flex max-w-full flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenFaceScan}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md border border-cyan-400/50 bg-cyan-500/12 px-3 py-1.5 text-xs font-semibold text-cyan-200 whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-cyan-300 hover:bg-cyan-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px]"
+          >
+            <ScanFace className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+            <span>{faceScanResult ? 'Face Scan Result' : 'Face Scan'}</span>
+          </button>
+
+          <div
+            role="tablist"
+            aria-label="Quick day selector"
+            className="flex max-w-full items-center gap-1 overflow-x-auto rounded-md border border-cyan-500/20 bg-[#050B18] p-1 scrollbar-none"
+          >
+            {days.map((day, index) => {
+              const active = index === selectedDayIndex;
+              return (
+                <button
+                  key={day.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSelectDay(index)}
+                  className={`min-h-[44px] min-w-[44px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer md:min-h-[34px] md:min-w-0 ${
+                    active
+                      ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-inset ring-cyan-400/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {day.dayShort}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Interactive Human Body Medical Scanner Stage with Lifestyle Input Cards & Animated Causal Lines */}
+      {/* Interactive Dark-Blue Neon Holographic Scanner Stage */}
       <div
         ref={stageRef}
         data-probing="false"
         role="region"
-        aria-label="Interactive human body scanner with animated causal pathways from lifestyle inputs."
+        aria-label="Interactive holographic human body scanner with glowing organ zones, system buttons and causal pathways."
         onMouseMove={canHover ? handleMouseMove : undefined}
         onMouseLeave={canHover ? handleMouseLeave : undefined}
         onClick={handleStageClick}
-        className="scanner-stage scanner-grid relative flex min-h-[500px] flex-1 cursor-default flex-col justify-between overflow-hidden bg-[#070A12] px-4 py-5 sm:px-5 sm:py-6 md:min-h-[520px] md:cursor-crosshair"
+        className="scanner-stage scanner-grid relative flex min-h-[540px] flex-1 cursor-default flex-col justify-between overflow-hidden bg-[#050B18] px-4 py-4 sm:px-5 sm:py-5 md:cursor-crosshair"
       >
-        <div className="scanner-grid-fine pointer-events-none absolute inset-0 opacity-60" />
+        <div className="scanner-grid-fine pointer-events-none absolute inset-0 opacity-50" />
 
-        {/* Corner calibration brackets */}
-        <div className="pointer-events-none absolute left-3 top-3 h-4 w-4 border-l border-t border-cyan-400/50" />
-        <div className="pointer-events-none absolute right-3 top-3 h-4 w-4 border-r border-t border-cyan-400/50" />
-        <div className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 border-b border-l border-cyan-400/50" />
-        <div className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 border-b border-r border-cyan-400/50" />
+        {/* Neon blue corner calibration brackets */}
+        <div className="pointer-events-none absolute left-3 top-3 h-4 w-4 border-l border-t border-cyan-400/60" />
+        <div className="pointer-events-none absolute right-3 top-3 h-4 w-4 border-r border-t border-cyan-400/60" />
+        <div className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 border-b border-l border-cyan-400/60" />
+        <div className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 border-b border-r border-cyan-400/60" />
 
-        {/* Dynamic Horizontal Scan Beam (compositor-only transform) */}
+        {/* Dynamic Horizontal Scan Beam */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
@@ -855,12 +978,13 @@ export function ScannerViewport({
               willChange: 'transform',
             }}
           >
-            <div className="h-px w-full bg-cyan-400/65 shadow-[0_0_12px_rgba(34,211,238,0.45)]" />
+            <div className="h-px w-full bg-cyan-400/55 shadow-[0_0_12px_rgba(34,211,238,0.45)]" />
           </div>
         </div>
 
-        {/* Memoized Precomputed Animated SVG Causal Connector Overlay (md+ horizontal layout) */}
+        {/* Live 60fps Imperative SVG Causal Connector Overlay (md+) */}
         <CausalLinksOverlay
+          svgRef={causalSvgRef}
           width={anchors.width}
           height={anchors.height}
           paths={computedCausalPaths}
@@ -876,7 +1000,7 @@ export function ScannerViewport({
           >
             <div
               ref={tooltipRef}
-              className="scanner-hover-tooltip pointer-events-none absolute left-0 top-0 rounded border bg-[#07090E]/95 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shadow-lg transition-opacity duration-150"
+              className="scanner-hover-tooltip pointer-events-none absolute left-0 top-0 rounded border bg-[#060D1E]/95 px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap shadow-lg transition-opacity duration-150"
               style={{
                 opacity: hoveredSystem !== null && hoveredTone ? 1 : 0,
                 borderColor: hoveredTone?.outlineStroke ?? '#334155',
@@ -902,24 +1026,9 @@ export function ScannerViewport({
           </div>
         )}
 
-        {/* Top HUD Legend + Reserved Fixed-Height Status Bar (swapping text never moves layout) */}
-        <div className="relative z-20 flex flex-col gap-2 pb-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-400">
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2 w-2 rounded-xs bg-emerald-400" aria-hidden="true" />
-              Optimal 75–100 / Positive
-            </span>
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2 w-2 rounded-xs bg-amber-400" aria-hidden="true" />
-              Moderate 55–74 / Strain
-            </span>
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="h-2 w-2 rounded-xs bg-rose-400" aria-hidden="true" />
-              Strained 0–54 / Heavy
-            </span>
-          </div>
-
-          <div className="relative h-6 w-full shrink-0 overflow-hidden rounded border border-slate-800/70 bg-[#07090E]/80 px-2.5 font-mono text-xs leading-6 tabular-nums">
+        {/* Top Reserved Status Bar & Desktop Lifestyle Drivers Row (anchors for curved causal lines) */}
+        <div className="relative z-20 flex flex-col gap-2.5">
+          <div className="relative h-6 w-full shrink-0 overflow-hidden rounded border border-cyan-500/20 bg-[#060D1E]/90 px-2.5 font-mono text-xs leading-6 tabular-nums">
             <div
               className="absolute inset-x-2.5 inset-y-0 flex items-center truncate text-slate-400 transition-opacity duration-150"
               style={{
@@ -928,8 +1037,8 @@ export function ScannerViewport({
               }}
             >
               {canHover
-                ? 'Click a body layer or lifestyle card to highlight causal paths'
-                : 'Tap a body zone to inspect · Swipe lifestyle cards below'}
+                ? 'Drag figure to tilt · Scroll to zoom · Click an organ zone or right system button'
+                : 'Drag to tilt · Pinch to zoom · Tap an organ zone or system button'}
             </div>
             <div
               className="absolute inset-x-2.5 inset-y-0 flex items-center truncate text-cyan-300 transition-opacity duration-150"
@@ -960,47 +1069,135 @@ export function ScannerViewport({
               )}
             </div>
           </div>
+
+          {/* Desktop Lifestyle Input Cards + Visual Cue (causal lines drop cleanly to the 3D hotspots) */}
+          <div className="hidden md:grid md:grid-cols-6 md:gap-2">
+            {lifestyleCards.map((card) => renderLifestyleCard(card, 'desktop'))}
+            {renderVisualCueCard('desktop')}
+          </div>
         </div>
 
-        {/* Responsive Scanner Stage: Mobile stacks body on top + horizontal swipeable cards below; Desktop keeps 3-column flanking layout */}
-        <div className="my-auto flex flex-col gap-4 md:grid md:grid-cols-[172px_minmax(210px,1fr)_172px] md:items-center md:gap-3 xl:grid-cols-[206px_minmax(250px,1fr)_206px] xl:gap-5">
-          {/* Desktop Left Lifestyle Input Cards: Sleep, Food, Movement */}
-          <div className="relative z-20 hidden md:flex md:flex-col md:gap-4">
-            {leftCards.map((card) => renderLifestyleCard(card, 'desktop'))}
-          </div>
-
-          {/* Center Interactive 6-System Human Body SVG */}
-          <div className="flex flex-col items-center justify-center py-1 md:py-0">
+        {/* Center Holographic Body on Glowing Platform + Right Column of Six System Buttons */}
+        <div className="my-auto flex flex-col gap-5 py-2 lg:grid lg:grid-cols-[minmax(0,1fr)_220px] lg:items-center lg:gap-5 xl:grid-cols-[minmax(0,1fr)_236px]">
+          {/* Center Stage: Anatomical Figure on Glowing Circular Platform with Scanner Rings + Bottom Control Bar */}
+          <div className="relative z-10 flex flex-col items-center justify-center">
             <InteractiveBodySvg
-              dayKey={redrawKey}
               scores={scores}
               selectedSystem={selectedSystem}
               hoveredSystem={hoveredSystem}
               highlightedSystems={highlightedSystemsByCard}
               canHover={canHover}
+              sliceDepthPercent={sliceDepthPercent}
+              isScanning={isScanning}
               onSelectSystem={onSelectSystem}
               onHoverSystem={onHoverSystem}
+              onHotspotsProjected={handleHotspotsProjected}
             />
           </div>
 
-          {/* Mobile Horizontal Swipeable Lifestyle Cards Row (< 768px) */}
+          {/* Right Column: Six System Buttons (Neural, Cardio, Respiratory, Muscular, Skeletal, Digestive) with Icons & Arrows */}
+          <div
+            role="group"
+            aria-label="Select body system to highlight organ and view details"
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-20 grid grid-cols-2 gap-2.5 lg:flex lg:flex-col lg:gap-2.5"
+          >
+            {SYSTEM_ICON_ITEMS.map(({ id, shortDesc, icon: Icon }) => {
+              const score = scores[id];
+              const tone = getScoreVisualTone(score);
+              const isSelected = selectedSystem === id;
+              const isLinkedToCard = Boolean(highlightedSystemsByCard?.has(id));
+
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectSystem(isSelected ? 'all' : id)}
+                  onMouseEnter={canHover ? () => onHoverSystem(id) : undefined}
+                  onMouseLeave={canHover ? () => onHoverSystem(null) : undefined}
+                  className={`group flex min-h-[54px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 touch-manipulation cursor-pointer ${
+                    isSelected
+                      ? 'border-cyan-400 bg-cyan-500/18 shadow-[0_0_20px_rgba(34,211,238,0.24)]'
+                      : isLinkedToCard
+                        ? 'border-cyan-400/60 bg-[#0A1833]'
+                        : 'border-cyan-500/25 bg-[#081227]/90 hover:border-cyan-400/60 hover:bg-[#0B1A38]'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                        isSelected
+                          ? 'border-cyan-300/80 bg-cyan-400/20 text-cyan-200'
+                          : 'border-cyan-500/25 bg-[#050C1D] text-cyan-300 group-hover:border-cyan-400/50'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden={true} />
+                    </span>
+
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-slate-100">
+                        {BODY_SYSTEM_LABELS[id]}
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                        <span className={tone.textClass}>{score}</span>
+                        <span className="truncate text-slate-500 font-sans text-[10px]">
+                          {shortDesc}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <ChevronRight
+                    className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
+                      isSelected
+                        ? 'translate-x-0.5 text-cyan-300'
+                        : 'text-cyan-400/60 group-hover:translate-x-0.5 group-hover:text-cyan-300'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Mobile Horizontal Swipeable Lifestyle Cards + Visual Cue Row (< 768px) */}
           <div
             role="region"
             aria-label="Swipeable lifestyle impact cards"
             onClick={(e) => e.stopPropagation()}
-            className="relative z-20 -mx-1 flex flex-nowrap gap-3 overflow-x-auto px-1 pb-1 snap-x snap-mandatory scrollbar-none md:hidden"
+            className="relative z-20 -mx-1 flex flex-nowrap gap-2.5 overflow-x-auto px-1 pb-1 snap-x snap-mandatory scrollbar-none md:hidden"
           >
             {lifestyleCards.map((card) => renderLifestyleCard(card, 'mobile'))}
-          </div>
-
-          {/* Desktop Right Lifestyle Input Cards: Screen Time, Stress */}
-          <div className="relative z-20 hidden md:flex md:flex-col md:gap-4">
-            {rightCards.map((card) => renderLifestyleCard(card, 'desktop'))}
+            {renderVisualCueCard('mobile')}
           </div>
         </div>
 
-        {/* Bottom Crosshair & Elevation Readout (ref-driven, zero React state updates) */}
-        <div className="relative z-20 flex h-5 items-end justify-between gap-4 pt-3 font-mono text-[11px] tabular-nums">
+        {/* Visual Cue Comparison Strip (shown only after a valid Face Scan; engine scores unchanged) */}
+        {faceScanResult && faceScanComparison && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-20 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-cyan-400/35 bg-[#060D1E]/95 px-3 py-2 text-xs"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-slate-200">
+              <ScanFace className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+              <span className="leading-snug">
+                <strong className="font-semibold text-cyan-200">Visual cue:</strong>{' '}
+                {faceScanComparison.sentence}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenFaceScan}
+              className="shrink-0 font-mono text-[11px] font-medium text-cyan-300 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
+            >
+              Details / Retake
+            </button>
+          </div>
+        )}
+
+        {/* Bottom Crosshair & Elevation Readout */}
+        <div className="relative z-20 flex h-5 items-end justify-between gap-4 pt-2 font-mono text-[11px] tabular-nums">
           <div className="relative h-4 flex-1 text-slate-300">
             <div className="crosshair-readout-active absolute inset-y-0 left-0 flex items-center gap-3 opacity-0 transition-opacity duration-100">
               <span>
@@ -1027,8 +1224,8 @@ export function ScannerViewport({
               {isScanning
                 ? 'Automated sweep running'
                 : canHover
-                  ? 'Hover grid to probe coordinates'
-                  : 'Tap body zone for details'}
+                  ? 'Drag to tilt up to 25° · Scroll to zoom'
+                  : 'Drag to tilt · Pinch to zoom'}
             </span>
           </div>
 
@@ -1043,9 +1240,9 @@ export function ScannerViewport({
       </div>
 
       {/* Bottom Readout Strip */}
-      <div className="grid grid-cols-1 divide-y divide-slate-800 border-t border-slate-800 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-cyan-500/15 border-t border-cyan-500/20 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Selected Layer</div>
+          <div className="text-xs text-slate-400">Selected System</div>
           <div className="mt-1 flex items-baseline gap-2 text-sm font-medium text-slate-100">
             <span>
               {selectedSystem === 'all'
@@ -1064,8 +1261,8 @@ export function ScannerViewport({
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
             {selectedSystem === 'all'
-              ? 'Click any body layer to open details and highlight causal paths.'
-              : 'Showing highlighted causal lines driving this system.'}
+              ? 'Click any right button or organ zone on the body to open details.'
+              : 'Glowing organ area and highlighting driving causal lines.'}
           </p>
         </div>
 

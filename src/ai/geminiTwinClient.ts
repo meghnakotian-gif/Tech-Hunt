@@ -429,3 +429,65 @@ export async function parseVoiceLogTranscript(
     focusHours: normalizeNullableNumber(raw.focusHours),
   };
 }
+
+export interface FaceScanApiResponse {
+  faceDetected: boolean;
+  imageQuality: 'good' | 'poor';
+  cues: Array<{
+    name: string;
+    level: 'low' | 'medium' | 'high';
+    note: string;
+  }>;
+  overallTiredness: number;
+  overallStress: number;
+  confidence: 'low' | 'medium' | 'high';
+  summary: string;
+}
+
+export async function analyzeFaceScanImage(
+  imageBase64: string,
+  mimeType: 'image/jpeg' | 'image/png',
+  signal?: AbortSignal
+): Promise<FaceScanApiResponse> {
+  const data = await postTwinApi<{ result?: Partial<FaceScanApiResponse> }>(
+    '/api/twin/face-scan',
+    { imageBase64, mimeType },
+    signal
+  );
+
+  const raw = data.result;
+  if (!raw || typeof raw !== 'object') {
+    throw new Error(
+      'We could not read the analysis result. Please retake or upload another photo.'
+    );
+  }
+
+  const normalizeLevel = (v: unknown): 'low' | 'medium' | 'high' =>
+    v === 'high' || v === 'medium' || v === 'low' ? v : 'low';
+
+  return {
+    faceDetected: Boolean(raw.faceDetected),
+    imageQuality: raw.imageQuality === 'good' ? 'good' : 'poor',
+    cues: Array.isArray(raw.cues)
+      ? raw.cues.map((c) => ({
+          name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Visual cue',
+          level: normalizeLevel(c?.level),
+          note: typeof c?.note === 'string' && c.note.trim() ? c.note.trim() : '',
+        }))
+      : [],
+    overallTiredness:
+      typeof raw.overallTiredness === 'number' && Number.isFinite(raw.overallTiredness)
+        ? Math.max(0, Math.min(100, Math.round(raw.overallTiredness)))
+        : 0,
+    overallStress:
+      typeof raw.overallStress === 'number' && Number.isFinite(raw.overallStress)
+        ? Math.max(0, Math.min(100, Math.round(raw.overallStress)))
+        : 0,
+    confidence: normalizeLevel(raw.confidence),
+    summary:
+      typeof raw.summary === 'string' && raw.summary.trim()
+        ? raw.summary.trim()
+        : 'Visual wellness estimate completed.',
+  };
+}
+

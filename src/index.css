@@ -93,6 +93,51 @@
   );
 }
 
+.body-anatomy-image {
+  mix-blend-mode: screen;
+}
+
+@keyframes holo-ring-dash {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -120;
+  }
+}
+
+@keyframes holo-ring-dash-reverse {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 120;
+  }
+}
+
+@keyframes holo-platform-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.holo-ring-spin {
+  animation: holo-ring-dash 9s linear infinite;
+}
+
+.holo-ring-spin-reverse {
+  animation: holo-ring-dash-reverse 13s linear infinite;
+}
+
+.holo-platform-pulse {
+  will-change: opacity;
+  animation: holo-platform-breathe 3.6s ease-in-out infinite;
+}
+
 @keyframes drawer-slide-in {
   from {
     opacity: 0.6;

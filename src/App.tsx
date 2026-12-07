@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalibrationSidebar } from './components/CalibrationSidebar';
 import { DailyInputPanel } from './components/DailyInputPanel';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
+import { FaceScanModal } from './components/FaceScanModal';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { MobileBottomNav, MobileTabId } from './components/MobileBottomNav';
@@ -34,6 +35,7 @@ import {
   ScannerState,
 } from './engine/twinScannerEngine';
 import { useCanHover } from './utils/useCanHover';
+import { FaceScanResult } from './utils/faceScanTwinCompare';
 
 export default function App() {
   const canHover = useCanHover();
@@ -46,6 +48,10 @@ export default function App() {
   const [selectedSystem, setSelectedSystem] = useState<BodySystemId | 'all'>('all');
   const [hoveredSystem, setHoveredSystem] = useState<BodySystemId | null>(null);
   const [whatIfOverrides, setWhatIfOverrides] = useState<WhatIfOverrides | null>(null);
+  // In-memory Face Scan state only (photos are never stored; engine scores are never altered)
+  const [faceScanOpen, setFaceScanOpen] = useState<boolean>(false);
+  const [faceScanConsented, setFaceScanConsented] = useState<boolean>(false);
+  const [faceScanResult, setFaceScanResult] = useState<FaceScanResult | null>(null);
   const sweepDirectionRef = useRef<1 | -1>(1);
   const hoverTimerRef = useRef<number | null>(null);
 
@@ -287,10 +293,12 @@ export default function App() {
             isScanning={scannerState.isScanning}
             isWhatIfActive={isWhatIfActive}
             canHover={canHover}
+            faceScanResult={faceScanResult}
             onSelectDay={handleSelectDay}
             onSelectSystem={setSelectedSystem}
             onHoverSystem={handleHoverSystem}
             onSelectSliceDepth={handleChangeSliceDepth}
+            onOpenFaceScan={() => setFaceScanOpen(true)}
           />
         </div>
 
@@ -389,6 +397,17 @@ export default function App() {
         onClose={() => setSelectedSystem('all')}
         onSelectDay={handleSelectDay}
         onSelectSystem={setSelectedSystem}
+      />
+
+      <FaceScanModal
+        isOpen={faceScanOpen}
+        selectedDay={liveDay}
+        hasConsented={faceScanConsented}
+        savedResult={faceScanResult}
+        onAcceptConsent={() => setFaceScanConsented(true)}
+        onResultComplete={setFaceScanResult}
+        onClearResult={() => setFaceScanResult(null)}
+        onClose={() => setFaceScanOpen(false)}
       />
     </div>
   );
