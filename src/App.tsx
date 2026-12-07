@@ -9,6 +9,7 @@ import { ScannerViewport } from './components/ScannerViewport';
 import { SystemDetailDrawer } from './components/SystemDetailDrawer';
 import { SystemScoresPanel } from './components/SystemScoresPanel';
 import { TwinAdvisorPanel } from './components/TwinAdvisorPanel';
+import { WeeklyEvolutionPanel } from './components/WeeklyEvolutionPanel';
 import { WhatIfPanel } from './components/WhatIfPanel';
 import {
   cloneDemoDays,
@@ -19,6 +20,7 @@ import {
   applyWhatIfScenario,
   BodySystemId,
   computeScoreDeltas,
+  computeWeeklyEvolution,
   createWhatIfFromDay,
   evaluateDailySystems,
   hasActiveWhatIfChanges,
@@ -113,6 +115,11 @@ export default function App() {
         ? days.map((day, idx) => (idx === selectedDayIndex ? liveDay : day))
         : days,
     [isWhatIfActive, days, selectedDayIndex, liveDay]
+  );
+
+  const weeklyEvolution = useMemo(
+    () => computeWeeklyEvolution(liveDays),
+    [liveDays]
   );
 
   const handleSelectDay = (index: number) => {
@@ -230,6 +237,14 @@ export default function App() {
           selectedDay={liveDay}
           evaluation={liveEvaluation}
           isWhatIfActive={isWhatIfActive}
+        />
+
+        <WeeklyEvolutionPanel
+          evolution={weeklyEvolution}
+          selectedDayIndex={selectedDayIndex}
+          selectedSystem={selectedSystem}
+          onSelectDay={handleSelectDay}
+          onSelectSystem={setSelectedSystem}
         />
 
         <DailyInputPanel

@@ -1204,3 +1204,246 @@ export function computeScoreDeltas(
   };
 }
 
+export interface WeeklySystemSeries {
+  system: BodySystemId;
+  label: string;
+  scores: number[];
+  average: number;
+  min: number;
+  max: number;
+  netChange: number;
+  bestDayIndex: number;
+  worstDayIndex: number;
+}
+
+export interface WeeklyShiftInsight {
+  type: 'improvement' | 'decline';
+  system: BodySystemId;
+  systemLabel: string;
+  fromDayIndex: number;
+  toDayIndex: number;
+  fromDayLabel: string;
+  toDayLabel: string;
+  fromScore: number;
+  toScore: number;
+  delta: number;
+  summary: string;
+}
+
+export interface WeeklyEvolutionSummary {
+  days: Array<{
+    dayIndex: number;
+    dayShort: string;
+    dayLabel: string;
+    profileTag: string;
+  }>;
+  series: WeeklySystemSeries[];
+  biggestImprovement: WeeklyShiftInsight;
+  biggestDecline: WeeklyShiftInsight;
+}
+
+const ALL_SYSTEMS: BodySystemId[] = [
+  BodySystemId.Neural,
+  BodySystemId.Cardio,
+  BodySystemId.Respiratory,
+  BodySystemId.Muscular,
+  BodySystemId.Skeletal,
+  BodySystemId.Digestive,
+];
+
+function buildShiftSummary(
+  type: 'improvement' | 'decline',
+  system: BodySystemId,
+  fromDay: DailyBiometricLog,
+  toDay: DailyBiometricLog,
+  fromScore: number,
+  toScore: number,
+  toEvaluation: DailyTwinEvaluation
+): string {
+  const systemLabel = BODY_SYSTEM_LABELS[system];
+  const delta = toScore - fromScore;
+  const signedDelta = delta >= 0 ? `+${delta}` : `${delta}`;
+
+  const matchingLinks = toEvaluation.causalLinks
+    .filter((link) => link.system === system)
+    .filter((link) => (type === 'improvement' ? link.delta > 0 : link.delta < 0))
+    .slice(0, 2);
+
+  const driverPhrase =
+    matchingLinks.length > 0
+      ? `driven by ${matchingLinks.map((l) => l.cause).join(' and ')}`
+      : `reflecting the shift from ${fromDay.profileTag.toLowerCase()} to ${toDay.profileTag.toLowerCase()}`;
+
+  const verb = type === 'improvement' ? 'rebounded' : 'dropped';
+  return `${systemLabel} ${verb} ${signedDelta} pts from ${fromDay.dayLabel} (${fromScore}) to ${toDay.dayLabel} (${toScore}), ${driverPhrase}.`;
+}
+
+/**
+ * Pure function analyzing how all six physiological systems evolved across the 7-day profile,
+ * identifying the largest day-to-day improvement and decline with transparent causal insights.
+ */
+export function computeWeeklyEvolution(
+  days: DailyBiometricLog[]
+): WeeklyEvolutionSummary {
+  const evaluations = days.map((day) => evaluateDailySystems(day));
+
+  const series: WeeklySystemSeries[] = ALL_SYSTEMS.map((system) => {
+    const scores = evaluations.map((ev) => ev.scores[system]);
+    const sum = scores.reduce((acc, val) => acc + val, 0);
+    const average = Math.round(sum / Math.max(1, scores.length));
+    let min = scores[0] ?? 0;
+    let max = scores[0] ?? 0;
+    let bestDayIndex = 0;
+    let worstDayIndex = 0;
+
+    scores.forEach((score, idx) => {
+      if (score > max) {
+        max = score;
+        bestDayIndex = idx;
+      }
+      if (score < min) {
+        min = score;
+        worstDayIndex = idx;
+      }
+    });
+
+    const netChange =
+      scores.length >= 2 ? scores[scores.length - 1] - scores[0] : 0;
+
+    return {
+      system,
+      label: BODY_SYSTEM_LABELS[system],
+      scores,
+      average,
+      min,
+      max,
+      netChange,
+      bestDayIndex,
+      worstDayIndex,
+    };
+  });
+
+  let bestGain: {
+    system: BodySystemId;
+    fromIdx: number;
+    toIdx: number;
+    fromScore: number;
+    toScore: number;
+    delta: number;
+  } | null = null;
+
+  let worstDrop: {
+    system: BodySystemId;
+    fromIdx: number;
+    toIdx: number;
+    fromScore: number;
+    toScore: number;
+    delta: number;
+  } | null = null;
+
+  for (const item of series) {
+    for (let i = 0; i < item.scores.length - 1; i++) {
+      const fromScore = item.scores[i];
+      const toScore = item.scores[i + 1];
+      const delta = toScore - fromScore;
+
+      if (!bestGain || delta > bestGain.delta) {
+        bestGain = {
+          system: item.system,
+          fromIdx: i,
+          toIdx: i + 1,
+          fromScore,
+          toScore,
+          delta,
+        };
+      }
+      if (!worstDrop || delta < worstDrop.delta) {
+        worstDrop = {
+          system: item.system,
+          fromIdx: i,
+          toIdx: i + 1,
+          fromScore,
+          toScore,
+          delta,
+        };
+      }
+    }
+  }
+
+  const fallbackDay = days[0];
+  const improvementData = bestGain ?? {
+    system: BodySystemId.Neural,
+    fromIdx: 0,
+    toIdx: 0,
+    fromScore: evaluations[0]?.scores.neural ?? 0,
+    toScore: evaluations[0]?.scores.neural ?? 0,
+    delta: 0,
+  };
+  const declineData = worstDrop ?? {
+    system: BodySystemId.Neural,
+    fromIdx: 0,
+    toIdx: 0,
+    fromScore: evaluations[0]?.scores.neural ?? 0,
+    toScore: evaluations[0]?.scores.neural ?? 0,
+    delta: 0,
+  };
+
+  const impFromDay = days[improvementData.fromIdx] ?? fallbackDay;
+  const impToDay = days[improvementData.toIdx] ?? fallbackDay;
+  const decFromDay = days[declineData.fromIdx] ?? fallbackDay;
+  const decToDay = days[declineData.toIdx] ?? fallbackDay;
+
+  return {
+    days: days.map((day, dayIndex) => ({
+      dayIndex,
+      dayShort: day.dayShort,
+      dayLabel: day.dayLabel,
+      profileTag: day.profileTag,
+    })),
+    series,
+    biggestImprovement: {
+      type: 'improvement',
+      system: improvementData.system,
+      systemLabel: BODY_SYSTEM_LABELS[improvementData.system],
+      fromDayIndex: improvementData.fromIdx,
+      toDayIndex: improvementData.toIdx,
+      fromDayLabel: impFromDay.dayShort,
+      toDayLabel: impToDay.dayShort,
+      fromScore: improvementData.fromScore,
+      toScore: improvementData.toScore,
+      delta: improvementData.delta,
+      summary: buildShiftSummary(
+        'improvement',
+        improvementData.system,
+        impFromDay,
+        impToDay,
+        improvementData.fromScore,
+        improvementData.toScore,
+        evaluations[improvementData.toIdx]
+      ),
+    },
+    biggestDecline: {
+      type: 'decline',
+      system: declineData.system,
+      systemLabel: BODY_SYSTEM_LABELS[declineData.system],
+      fromDayIndex: declineData.fromIdx,
+      toDayIndex: declineData.toIdx,
+      fromDayLabel: decFromDay.dayShort,
+      toDayLabel: decToDay.dayShort,
+      fromScore: declineData.fromScore,
+      toScore: declineData.toScore,
+      delta: declineData.delta,
+      summary: buildShiftSummary(
+        'decline',
+        declineData.system,
+        decFromDay,
+        decToDay,
+        declineData.fromScore,
+        declineData.toScore,
+        evaluations[declineData.toIdx]
+      ),
+    },
+  };
+}
+
+
