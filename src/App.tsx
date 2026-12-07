@@ -6,6 +6,7 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { ModuleOverview } from './components/ModuleOverview';
 import { ScannerViewport } from './components/ScannerViewport';
+import { SystemDetailDrawer } from './components/SystemDetailDrawer';
 import { SystemScoresPanel } from './components/SystemScoresPanel';
 import {
   cloneDemoDays,
@@ -159,6 +160,16 @@ export default function App() {
       </main>
 
       <Footer />
+
+      <SystemDetailDrawer
+        system={selectedSystem === 'all' ? null : selectedSystem}
+        days={days}
+        selectedDayIndex={selectedDayIndex}
+        causalLinks={systemEvaluation.causalLinks}
+        onClose={() => setSelectedSystem('all')}
+        onSelectDay={setSelectedDayIndex}
+        onSelectSystem={setSelectedSystem}
+      />
     </div>
   );
 }

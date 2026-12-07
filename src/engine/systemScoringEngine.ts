@@ -595,3 +595,107 @@ export function evaluateDailySystems(day: DailyBiometricLog): DailyTwinEvaluatio
     causalLinks,
   };
 }
+
+export interface SystemTrendPoint {
+  dayIndex: number;
+  dayShort: string;
+  dayLabel: string;
+  profileTag: string;
+  score: number;
+}
+
+export interface SystemHabitReading {
+  label: string;
+  value: string;
+  targetNote: string;
+}
+
+/**
+ * Pure helper computing a 7-day score trend series for a single physiological system.
+ */
+export function getSystemSevenDayTrend(
+  days: DailyBiometricLog[],
+  system: BodySystemId
+): SystemTrendPoint[] {
+  return days.map((day, dayIndex) => ({
+    dayIndex,
+    dayShort: day.dayShort,
+    dayLabel: day.dayLabel,
+    profileTag: day.profileTag,
+    score: evaluateDailySystems(day).scores[system],
+  }));
+}
+
+/**
+ * Pure helper extracting the daily habits that directly feed into a given system's scoring rules.
+ */
+export function getSystemDrivingHabits(
+  day: DailyBiometricLog,
+  system: BodySystemId
+): SystemHabitReading[] {
+  switch (system) {
+    case BodySystemId.Neural:
+      return [
+        { label: 'Sleep Duration', value: `${day.sleepHours} hrs`, targetNote: 'Target 7.0–9.0 hrs' },
+        { label: 'Sleep Quality', value: day.sleepQuality, targetNote: 'Good or Restorative' },
+        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
+        { label: 'Screen Time', value: `${day.screenHours} hrs`, targetNote: 'Up to 8.0 hrs' },
+        { label: 'Focus Time', value: `${day.focusHours} hrs`, targetNote: '4.5–7.5 hrs' },
+      ];
+    case BodySystemId.Cardio:
+      return [
+        { label: 'Daily Steps', value: day.steps.toLocaleString(), targetNote: 'Target 7,000–10,000+' },
+        {
+          label: 'Workout',
+          value: `${day.workoutMinutes} min (${day.workoutIntensity})`,
+          targetNote: '30+ min aerobic load',
+        },
+        { label: 'Hydration', value: `${day.hydrationLiters} L`, targetNote: 'Target 2.5+ L' },
+        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
+        { label: 'Sleep Duration', value: `${day.sleepHours} hrs`, targetNote: '6.0+ hrs recovery' },
+      ];
+    case BodySystemId.Respiratory:
+      return [
+        {
+          label: 'Workout',
+          value: `${day.workoutMinutes} min (${day.workoutIntensity})`,
+          targetNote: '20–45+ min ventilation',
+        },
+        { label: 'Daily Steps', value: day.steps.toLocaleString(), targetNote: '10,000+ upright pace' },
+        { label: 'Sitting Time', value: `${day.sittingHours} hrs`, targetNote: 'Under 8.0 hrs' },
+        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
+        { label: 'Hydration', value: `${day.hydrationLiters} L`, targetNote: 'Target 2.5+ L' },
+      ];
+    case BodySystemId.Muscular:
+      return [
+        {
+          label: 'Workout Load',
+          value: `${day.workoutMinutes} min (${day.workoutIntensity})`,
+          targetNote: 'Balanced stimulus & rest',
+        },
+        { label: 'Protein Intake', value: `${day.meals.proteinG} g`, targetNote: 'Target 130+ g' },
+        { label: 'Sleep Duration', value: `${day.sleepHours} hrs`, targetNote: 'Target 7.5+ hrs repair' },
+        { label: 'Hydration', value: `${day.hydrationLiters} L`, targetNote: 'Target 2.8+ L' },
+      ];
+    case BodySystemId.Skeletal:
+      return [
+        { label: 'Daily Steps', value: day.steps.toLocaleString(), targetNote: 'Target 9,000+ weight-bearing' },
+        { label: 'Sitting Time', value: `${day.sittingHours} hrs`, targetNote: 'Under 6.0–8.0 hrs' },
+        { label: 'Protein Intake', value: `${day.meals.proteinG} g`, targetNote: 'Target 120+ g' },
+        {
+          label: 'Impact Load',
+          value: `${day.workoutMinutes} min (${day.workoutIntensity})`,
+          targetNote: 'Monitor >75 min high impact',
+        },
+      ];
+    case BodySystemId.Digestive:
+      return [
+        { label: 'Sugar Intake', value: `${day.meals.sugarG} g`, targetNote: 'Under 38–50 g' },
+        { label: 'Hydration', value: `${day.hydrationLiters} L`, targetNote: 'Target 2.5+ L' },
+        { label: 'Calories', value: `${day.meals.calories} kcal`, targetNote: '1,900–2,700 kcal' },
+        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
+        { label: 'Movement / Sitting', value: `${day.steps.toLocaleString()} steps · ${day.sittingHours}h sit`, targetNote: '7,500+ steps' },
+      ];
+  }
+}
+
