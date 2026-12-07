@@ -1,0 +1,346 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const GEMINI_MODEL = 'gemini-4-hydrogen';
+
+interface TwinContextPayload {
+  dayLabel: string;
+  dayNumber: number;
+  profileTag: string;
+  isSimulated: boolean;
+  scores: Record<string, number>;
+  causalLinks: Array<{
+    cause: string;
+    effect: string;
+    system: string;
+    delta: number;
+  }>;
+  habits: {
+    sleepHours: number;
+    sleepQuality: string;
+    calories: number;
+    proteinG: number;
+    sugarG: number;
+    hydrationLiters: number;
+    steps: number;
+    workoutMinutes: number;
+    workoutIntensity: string;
+    sittingHours: number;
+    screenHours: number;
+    stressLevel: number;
+    focusHours: number;
+  };
+}
+
+interface ChatHistoryTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+function createGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Please add your Gemini API key in Settings > Secrets.'
+    );
+  }
+
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function serializeTwinContext(ctx: TwinContextPayload): string {
+  const scoreLines = Object.entries(ctx.scores)
+    .map(([system, score]) => `- ${system}: ${score}/100`)
+    .join('\n');
+
+  const linkLines =
+    ctx.causalLinks.length > 0
+      ? ctx.causalLinks
+          .map(
+            (link) =>
+              `- [${link.system}] cause="${link.cause}" -> effect="${link.effect}"`
+          )
+          .join('\n')
+      : '- No non-baseline causal adjustments triggered.';
+
+  return [
+    `Selected Day: Day ${ctx.dayNumber} (${ctx.dayLabel}) — ${ctx.profileTag}${
+      ctx.isSimulated ? ' [What-If Simulation Preview]' : ''
+    }`,
+    '',
+    'Daily Logged Habits:',
+    `- Sleep: ${ctx.habits.sleepHours} hours (${ctx.habits.sleepQuality} quality)`,
+    `- Nutrition: ${ctx.habits.calories} kcal, ${ctx.habits.proteinG}g protein, ${ctx.habits.sugarG}g sugar`,
+    `- Hydration: ${ctx.habits.hydrationLiters} L`,
+    `- Movement: ${ctx.habits.steps} steps, ${ctx.habits.workoutMinutes} min workout (${ctx.habits.workoutIntensity})`,
+    `- Sedentary & Screen: ${ctx.habits.sittingHours}h sitting, ${ctx.habits.screenHours}h screen`,
+    `- Stress & Focus: stress ${ctx.habits.stressLevel}/10, focus ${ctx.habits.focusHours}h`,
+    '',
+    'Engine System Scores (0-100):',
+    scoreLines,
+    '',
+    'Engine Causal Links:',
+    linkLines,
+  ].join('\n');
+}
+
+function isValidContext(value: unknown): value is TwinContextPayload {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.dayLabel === 'string' &&
+    typeof obj.scores === 'object' &&
+    obj.scores !== null &&
+    Array.isArray(obj.causalLinks) &&
+    typeof obj.habits === 'object' &&
+    obj.habits !== null
+  );
+}
+
+function formatGeminiError(err: unknown): { status: number; message: string } {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+
+  if (rawMessage.includes('GEMINI_API_KEY is not configured')) {
+    return { status: 500, message: rawMessage };
+  }
+  if (
+    rawMessage.includes('API_KEY_INVALID') ||
+    rawMessage.includes('PERMISSION_DENIED') ||
+    rawMessage.includes('403')
+  ) {
+    return {
+      status: 403,
+      message:
+        'The Gemini API rejected the configured key. Please verify your API key in Settings > Secrets.',
+    };
+  }
+  if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
+    return {
+      status: 429,
+      message:
+        'Gemini API quota limit reached. Please try again shortly or check your billing key in Settings > Secrets.',
+    };
+  }
+
+  return {
+    status: 502,
+    message: `Gemini request failed: ${rawMessage}`,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '256kb' }));
+
+  // Endpoint 1: Plain-language explanation + 3 actionable suggestions from engine scores & causal links
+  app.post('/api/twin/explain', async (req, res) => {
+    try {
+      const { context } = req.body as { context?: unknown };
+      if (!isValidContext(context)) {
+        res.status(400).json({ error: 'Invalid twin context payload.' });
+        return;
+      }
+
+      const ai = createGeminiClient();
+      const contextText = serializeTwinContext(context);
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: `Analyze this BodyVerse Twin snapshot and return a plain-language explanation and exactly 3 actionable suggestions:\n\n${contextText}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are the educational fitness interpreter for BodyVerse Twin by Tech Hunt (Betathon 2026). ' +
+            'Use ONLY the provided engine scores, causal links, and daily habits. ' +
+            'Never invent biometrics, never diagnose medical conditions, and never prescribe clinical treatments. ' +
+            'Write a clear, concise plain-language explanation (2-4 sentences) referencing specific numbers from the data, ' +
+            'followed by exactly 3 practical, non-medical lifestyle suggestions targeting the biggest negative causal links or lowest scores.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              explanation: {
+                type: Type.STRING,
+                description:
+                  'Plain-language 2-4 sentence explanation grounded strictly in the provided scores and causal links.',
+              },
+              suggestions: {
+                type: Type.ARRAY,
+                description: 'Exactly 3 actionable, educational fitness lifestyle suggestions.',
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: {
+                      type: Type.STRING,
+                      description: 'Short imperative title (3-6 words).',
+                    },
+                    targetSystem: {
+                      type: Type.STRING,
+                      description:
+                        'Primary affected body system (Neural, Cardio, Respiratory, Muscular, Skeletal, or Digestive).',
+                    },
+                    action: {
+                      type: Type.STRING,
+                      description:
+                        'One concise, concrete, non-medical lifestyle action tied directly to the day data.',
+                    },
+                  },
+                  required: ['title', 'targetSystem', 'action'],
+                },
+              },
+            },
+            required: ['explanation', 'suggestions'],
+          },
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'Empty response received from Gemini.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText) as {
+        explanation?: string;
+        suggestions?: Array<{
+          title: string;
+          targetSystem: string;
+          action: string;
+        }>;
+      };
+
+      res.json({
+        explanation: parsed.explanation ?? '',
+        suggestions: Array.isArray(parsed.suggestions)
+          ? parsed.suggestions.slice(0, 3)
+          : [],
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Endpoint 2: Strictly data-grounded Q&A chat box
+  app.post('/api/twin/chat', async (req, res) => {
+    try {
+      const { message, history, context } = req.body as {
+        message?: unknown;
+        history?: unknown;
+        context?: unknown;
+      };
+
+      if (typeof message !== 'string' || !message.trim()) {
+        res.status(400).json({ error: 'Please enter a question.' });
+        return;
+      }
+      if (!isValidContext(context)) {
+        res.status(400).json({ error: 'Invalid twin context payload.' });
+        return;
+      }
+
+      const safeHistory: ChatHistoryTurn[] = Array.isArray(history)
+        ? history
+            .filter(
+              (item): item is ChatHistoryTurn =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                ((item as ChatHistoryTurn).role === 'user' ||
+                  (item as ChatHistoryTurn).role === 'model') &&
+                typeof (item as ChatHistoryTurn).text === 'string' &&
+                (item as ChatHistoryTurn).text.trim().length > 0
+            )
+            .slice(-8)
+        : [];
+
+      const ai = createGeminiClient();
+      const contextText = serializeTwinContext(context);
+
+      const contents = [
+        ...safeHistory.map((turn) => ({
+          role: turn.role,
+          parts: [{ text: turn.text }],
+        })),
+        {
+          role: 'user',
+          parts: [{ text: message.trim() }],
+        },
+      ];
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are the grounded Q&A assistant for BodyVerse Twin by Tech Hunt (Betathon 2026 Fitness Track). ' +
+            'You MUST answer strictly and exclusively from the twin data below. ' +
+            'Cite the exact numbers, scores, and causal links present in the data. ' +
+            'If a question asks about information not in this data (such as medical diagnoses, blood tests, medications, injuries, or unlogged habits), ' +
+            'clearly say that the current day’s BodyVerse Twin data does not include that information and stick only to what is logged. ' +
+            'Keep answers plain-language, direct, and concise (2-5 sentences). Never give clinical medical advice.\n\n' +
+            `CURRENT DAY ENGINE DATA:\n${contextText}`,
+        },
+      });
+
+      const reply = (response.text ?? '').trim();
+      if (!reply) {
+        res.status(502).json({ error: 'Empty reply received from Gemini.' });
+        return;
+      }
+
+      res.json({ reply });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Mount Vite middleware in development, or serve static dist/ in production
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distPath, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found. Run npm run build first.');
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`BodyVerse Twin server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start BodyVerse Twin server:', err);
+  process.exit(1);
+});

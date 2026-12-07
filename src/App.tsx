@@ -8,6 +8,7 @@ import { ModuleOverview } from './components/ModuleOverview';
 import { ScannerViewport } from './components/ScannerViewport';
 import { SystemDetailDrawer } from './components/SystemDetailDrawer';
 import { SystemScoresPanel } from './components/SystemScoresPanel';
+import { TwinAdvisorPanel } from './components/TwinAdvisorPanel';
 import { WhatIfPanel } from './components/WhatIfPanel';
 import {
   cloneDemoDays,
@@ -223,6 +224,12 @@ export default function App() {
           onReset={() => setWhatIfOverrides(null)}
           onApplyToDay={handleApplyWhatIf}
           onSelectSystem={setSelectedSystem}
+        />
+
+        <TwinAdvisorPanel
+          selectedDay={liveDay}
+          evaluation={liveEvaluation}
+          isWhatIfActive={isWhatIfActive}
         />
 
         <DailyInputPanel
