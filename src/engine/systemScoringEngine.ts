@@ -186,7 +186,7 @@ export function evaluateNeuralSystem(day: DailyBiometricLog): SingleSystemEvalua
     );
   }
 
-  // Rule 3: Psychological stress above 6 increases sympathetic load.
+  // Rule 3: Psychological stress continuously modulates autonomic & neural load (1-10).
   if (day.stressLevel >= 7) {
     const penalty = -(day.stressLevel - 5) * 4;
     score += penalty;
@@ -199,7 +199,40 @@ export function evaluateNeuralSystem(day: DailyBiometricLog): SingleSystemEvalua
         penalty
       )
     );
-  } else if (day.stressLevel <= 3) {
+  } else if (day.stressLevel === 6) {
+    score -= 5;
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'neural load',
+        -5
+      )
+    );
+  } else if (day.stressLevel === 5) {
+    score -= 2;
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'sympathetic load',
+        -2
+      )
+    );
+  } else if (day.stressLevel === 4) {
+    score += 2;
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'autonomic balance',
+        2
+      )
+    );
+  } else {
     score += 6;
     links.push(
       createLink(
@@ -330,9 +363,9 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
     );
   }
 
-  // Rule 3: High stress elevates vascular tension and heart-rate strain.
+  // Rule 3: Stress continuously modulates vascular tension and heart-rate variability (1-10).
   if (day.stressLevel >= 7) {
-    const penalty = -(day.stressLevel - 6) * 4;
+    const penalty = -(day.stressLevel - 5) * 3;
     score += penalty;
     links.push(
       createLink(
@@ -341,6 +374,50 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
         `stress ${day.stressLevel}/10`,
         'cardiac strain',
         penalty
+      )
+    );
+  } else if (day.stressLevel === 6) {
+    score -= 4;
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'vascular tension',
+        -4
+      )
+    );
+  } else if (day.stressLevel === 5) {
+    score -= 2;
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'vascular tension',
+        -2
+      )
+    );
+  } else if (day.stressLevel === 4) {
+    score += 2;
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'vascular tone',
+        2
+      )
+    );
+  } else {
+    score += 5;
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'heart-rate variability',
+        5
       )
     );
   }
@@ -977,7 +1054,7 @@ export function getSystemDrivingHabits(
       return [
         { label: 'Sleep Duration', value: `${day.sleepHours} hrs`, targetNote: 'Target 7.0–9.0 hrs' },
         { label: 'Sleep Quality', value: day.sleepQuality, targetNote: 'Good or Restorative' },
-        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
+        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Optimal ≤ 4' },
         { label: 'Screen Time', value: `${day.screenHours} hrs`, targetNote: 'Up to 8.0 hrs' },
         { label: 'Focus Time', value: `${day.focusHours} hrs`, targetNote: '4.5–7.5 hrs' },
       ];
@@ -990,7 +1067,7 @@ export function getSystemDrivingHabits(
           targetNote: '30+ min aerobic load',
         },
         { label: 'Hydration', value: `${day.hydrationLiters} L`, targetNote: 'Target 2.5+ L' },
-        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
+        { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Optimal ≤ 4' },
         { label: 'Sleep Duration', value: `${day.sleepHours} hrs`, targetNote: '6.0+ hrs recovery' },
       ];
     case BodySystemId.Respiratory:
