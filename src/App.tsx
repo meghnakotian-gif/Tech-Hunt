@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalibrationSidebar } from './components/CalibrationSidebar';
 import { DailyInputPanel } from './components/DailyInputPanel';
 import { EducationalDisclaimer } from './components/EducationalDisclaimer';
@@ -8,14 +8,20 @@ import { ModuleOverview } from './components/ModuleOverview';
 import { ScannerViewport } from './components/ScannerViewport';
 import { SystemDetailDrawer } from './components/SystemDetailDrawer';
 import { SystemScoresPanel } from './components/SystemScoresPanel';
+import { WhatIfPanel } from './components/WhatIfPanel';
 import {
   cloneDemoDays,
   DailyBiometricLog,
   DEMO_PROFILE,
 } from './data/demoProfile';
 import {
+  applyWhatIfScenario,
   BodySystemId,
+  computeScoreDeltas,
+  createWhatIfFromDay,
   evaluateDailySystems,
+  hasActiveWhatIfChanges,
+  WhatIfOverrides,
 } from './engine/systemScoringEngine';
 import {
   clampSliceDepth,
@@ -32,6 +38,7 @@ export default function App() {
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
   const [selectedSystem, setSelectedSystem] = useState<BodySystemId | 'all'>('all');
   const [hoveredSystem, setHoveredSystem] = useState<BodySystemId | null>(null);
+  const [whatIfOverrides, setWhatIfOverrides] = useState<WhatIfOverrides | null>(null);
   const sweepDirectionRef = useRef<1 | -1>(1);
 
   useEffect(() => {
@@ -61,8 +68,56 @@ export default function App() {
   }, [scannerState.isScanning]);
 
   const sliceSummary = resolveSliceRegion(scannerState.sliceDepthPercent);
-  const selectedDay = days[selectedDayIndex] ?? days[0];
-  const systemEvaluation = evaluateDailySystems(selectedDay);
+  const baselineDay = days[selectedDayIndex] ?? days[0];
+
+  const activeOverrides = useMemo(
+    () => whatIfOverrides ?? createWhatIfFromDay(baselineDay),
+    [whatIfOverrides, baselineDay]
+  );
+
+  const isWhatIfActive = useMemo(
+    () =>
+      whatIfOverrides !== null &&
+      hasActiveWhatIfChanges(baselineDay, whatIfOverrides),
+    [whatIfOverrides, baselineDay]
+  );
+
+  const liveDay = useMemo(
+    () =>
+      isWhatIfActive
+        ? applyWhatIfScenario(baselineDay, activeOverrides)
+        : baselineDay,
+    [isWhatIfActive, baselineDay, activeOverrides]
+  );
+
+  const baselineEvaluation = useMemo(
+    () => evaluateDailySystems(baselineDay),
+    [baselineDay]
+  );
+
+  const liveEvaluation = useMemo(
+    () => (isWhatIfActive ? evaluateDailySystems(liveDay) : baselineEvaluation),
+    [isWhatIfActive, liveDay, baselineEvaluation]
+  );
+
+  const scoreDeltas = useMemo(
+    () => computeScoreDeltas(baselineEvaluation.scores, liveEvaluation.scores),
+    [baselineEvaluation.scores, liveEvaluation.scores]
+  );
+
+  // Days array reflecting any live What-If preview for the selected day in the trend chart
+  const liveDays = useMemo(
+    () =>
+      isWhatIfActive
+        ? days.map((day, idx) => (idx === selectedDayIndex ? liveDay : day))
+        : days,
+    [isWhatIfActive, days, selectedDayIndex, liveDay]
+  );
+
+  const handleSelectDay = (index: number) => {
+    setSelectedDayIndex(index);
+    setWhatIfOverrides(null);
+  };
 
   const handleToggleScan = () => {
     setScannerState((prev) => ({
@@ -79,7 +134,7 @@ export default function App() {
     }));
   };
 
-  const handleReset = () => {
+  const handleResetScanner = () => {
     sweepDirectionRef.current = 1;
     setScannerState(createInitialScannerState());
     setSelectedSystem('all');
@@ -87,6 +142,9 @@ export default function App() {
 
   const handleUpdateDay = (index: number, updated: DailyBiometricLog) => {
     setDays((prev) => prev.map((day, idx) => (idx === index ? updated : day)));
+    if (index === selectedDayIndex) {
+      setWhatIfOverrides(null);
+    }
   };
 
   const handleResetDay = (index: number) => {
@@ -99,6 +157,19 @@ export default function App() {
         idx === index ? { ...baseline, meals: { ...baseline.meals } } : day
       )
     );
+    if (index === selectedDayIndex) {
+      setWhatIfOverrides(null);
+    }
+  };
+
+  const handleApplyWhatIf = () => {
+    if (!isWhatIfActive) {
+      return;
+    }
+    setDays((prev) =>
+      prev.map((day, idx) => (idx === selectedDayIndex ? liveDay : day))
+    );
+    setWhatIfOverrides(null);
   };
 
   return (
@@ -111,45 +182,60 @@ export default function App() {
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-stretch">
           <CalibrationSidebar
-            scores={systemEvaluation.scores}
+            scores={liveEvaluation.scores}
             selectedSystem={selectedSystem}
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
             onSelectSystem={setSelectedSystem}
             onHoverSystem={setHoveredSystem}
             onChangeSliceDepth={handleChangeSliceDepth}
-            onReset={handleReset}
+            onReset={handleResetScanner}
           />
 
           <ScannerViewport
             days={days}
             selectedDayIndex={selectedDayIndex}
-            selectedDay={selectedDay}
-            scores={systemEvaluation.scores}
-            causalLinks={systemEvaluation.causalLinks}
+            selectedDay={liveDay}
+            scores={liveEvaluation.scores}
+            causalLinks={liveEvaluation.causalLinks}
             selectedSystem={selectedSystem}
             hoveredSystem={hoveredSystem}
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
             isScanning={scannerState.isScanning}
-            onSelectDay={setSelectedDayIndex}
+            isWhatIfActive={isWhatIfActive}
+            onSelectDay={handleSelectDay}
             onSelectSystem={setSelectedSystem}
             onHoverSystem={setHoveredSystem}
             onSelectSliceDepth={handleChangeSliceDepth}
           />
         </div>
 
+        <WhatIfPanel
+          baselineDay={baselineDay}
+          overrides={activeOverrides}
+          isActive={isWhatIfActive}
+          baselineScores={baselineEvaluation.scores}
+          simulatedScores={liveEvaluation.scores}
+          deltas={scoreDeltas}
+          selectedSystem={selectedSystem}
+          onChangeOverrides={setWhatIfOverrides}
+          onReset={() => setWhatIfOverrides(null)}
+          onApplyToDay={handleApplyWhatIf}
+          onSelectSystem={setSelectedSystem}
+        />
+
         <DailyInputPanel
           days={days}
           selectedDayIndex={selectedDayIndex}
-          onSelectDay={setSelectedDayIndex}
+          onSelectDay={handleSelectDay}
           onUpdateDay={handleUpdateDay}
           onResetDay={handleResetDay}
         />
 
         <SystemScoresPanel
-          selectedDay={selectedDay}
-          evaluation={systemEvaluation}
+          selectedDay={liveDay}
+          evaluation={liveEvaluation}
           selectedSystem={selectedSystem}
           onSelectSystem={setSelectedSystem}
         />
@@ -163,11 +249,11 @@ export default function App() {
 
       <SystemDetailDrawer
         system={selectedSystem === 'all' ? null : selectedSystem}
-        days={days}
+        days={liveDays}
         selectedDayIndex={selectedDayIndex}
-        causalLinks={systemEvaluation.causalLinks}
+        causalLinks={liveEvaluation.causalLinks}
         onClose={() => setSelectedSystem('all')}
-        onSelectDay={setSelectedDayIndex}
+        onSelectDay={handleSelectDay}
         onSelectSystem={setSelectedSystem}
       />
     </div>

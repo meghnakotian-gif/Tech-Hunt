@@ -1117,3 +1117,90 @@ export function buildLifestyleCards(day: DailyBiometricLog): LifestyleCardData[]
     },
   ];
 }
+
+export interface WhatIfOverrides {
+  sleepHours: number;
+  steps: number;
+  workoutMinutes: number;
+  screenHours: number;
+  stressLevel: number;
+}
+
+/**
+ * Extract the five What-If simulator parameters from a baseline day log.
+ */
+export function createWhatIfFromDay(day: DailyBiometricLog): WhatIfOverrides {
+  return {
+    sleepHours: day.sleepHours,
+    steps: day.steps,
+    workoutMinutes: day.workoutMinutes,
+    screenHours: day.screenHours,
+    stressLevel: day.stressLevel,
+  };
+}
+
+/**
+ * Check whether any What-If slider differs from the baseline day values.
+ */
+export function hasActiveWhatIfChanges(
+  day: DailyBiometricLog,
+  overrides: WhatIfOverrides
+): boolean {
+  return (
+    Math.abs(overrides.sleepHours - day.sleepHours) > 0.01 ||
+    overrides.steps !== day.steps ||
+    overrides.workoutMinutes !== day.workoutMinutes ||
+    Math.abs(overrides.screenHours - day.screenHours) > 0.01 ||
+    overrides.stressLevel !== day.stressLevel
+  );
+}
+
+/**
+ * Pure function producing a simulated DailyBiometricLog from a baseline day and What-If sliders.
+ * Keeps workout intensity consistent when adding or removing workout minutes from a rest day.
+ */
+export function applyWhatIfScenario(
+  day: DailyBiometricLog,
+  overrides: WhatIfOverrides
+): DailyBiometricLog {
+  let workoutIntensity = day.workoutIntensity;
+  if (overrides.workoutMinutes === 0) {
+    workoutIntensity = WorkoutIntensity.Rest;
+  } else if (day.workoutIntensity === WorkoutIntensity.Rest) {
+    workoutIntensity =
+      overrides.workoutMinutes >= 60
+        ? WorkoutIntensity.High
+        : overrides.workoutMinutes >= 30
+          ? WorkoutIntensity.Moderate
+          : WorkoutIntensity.Light;
+  }
+
+  return {
+    ...day,
+    meals: { ...day.meals },
+    sleepHours: overrides.sleepHours,
+    steps: overrides.steps,
+    workoutMinutes: overrides.workoutMinutes,
+    workoutIntensity,
+    screenHours: overrides.screenHours,
+    stressLevel: overrides.stressLevel,
+  };
+}
+
+/**
+ * Compute per-system before/after score deltas (after - before).
+ */
+export function computeScoreDeltas(
+  before: SystemScores,
+  after: SystemScores
+): SystemScores {
+  return {
+    neural: after.neural - before.neural,
+    cardio: after.cardio - before.cardio,
+    respiratory: after.respiratory - before.respiratory,
+    muscular: after.muscular - before.muscular,
+    skeletal: after.skeletal - before.skeletal,
+    digestive: after.digestive - before.digestive,
+  };
+}
+

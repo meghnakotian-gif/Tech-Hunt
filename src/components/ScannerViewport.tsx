@@ -39,6 +39,7 @@ interface ScannerViewportProps {
   sliceDepthPercent: number;
   sliceSummary: AnatomicalSliceSummary;
   isScanning: boolean;
+  isWhatIfActive?: boolean;
   onSelectDay: (index: number) => void;
   onSelectSystem: (system: BodySystemId | 'all') => void;
   onHoverSystem: (system: BodySystemId | null) => void;
@@ -78,6 +79,7 @@ export function ScannerViewport({
   sliceDepthPercent,
   sliceSummary,
   isScanning,
+  isWhatIfActive = false,
   onSelectDay,
   onSelectSystem,
   onHoverSystem,
@@ -344,6 +346,12 @@ export function ScannerViewport({
             <span className="font-mono tabular-nums text-cyan-300">
               {causalEdges.length} active causal paths
             </span>
+            {isWhatIfActive && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-medium text-amber-300">What if? Preview</span>
+              </>
+            )}
           </div>
         </div>
 
