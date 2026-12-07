@@ -12,8 +12,10 @@ import {
   DailyBiometricLog,
   DEMO_PROFILE,
 } from './data/demoProfile';
-import { ScanLayerId, ScanPlaneId } from './data/scannerConfig';
-import { evaluateDailySystems } from './engine/systemScoringEngine';
+import {
+  BodySystemId,
+  evaluateDailySystems,
+} from './engine/systemScoringEngine';
 import {
   clampSliceDepth,
   createInitialScannerState,
@@ -27,6 +29,8 @@ export default function App() {
   );
   const [days, setDays] = useState<DailyBiometricLog[]>(() => cloneDemoDays());
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
+  const [selectedSystem, setSelectedSystem] = useState<BodySystemId | 'all'>('all');
+  const [hoveredSystem, setHoveredSystem] = useState<BodySystemId | null>(null);
   const sweepDirectionRef = useRef<1 | -1>(1);
 
   useEffect(() => {
@@ -56,25 +60,13 @@ export default function App() {
   }, [scannerState.isScanning]);
 
   const sliceSummary = resolveSliceRegion(scannerState.sliceDepthPercent);
+  const selectedDay = days[selectedDayIndex] ?? days[0];
+  const systemEvaluation = evaluateDailySystems(selectedDay);
 
   const handleToggleScan = () => {
     setScannerState((prev) => ({
       ...prev,
       isScanning: !prev.isScanning,
-    }));
-  };
-
-  const handleSelectLayer = (activeLayer: ScanLayerId) => {
-    setScannerState((prev) => ({
-      ...prev,
-      activeLayer,
-    }));
-  };
-
-  const handleSelectPlane = (activePlane: ScanPlaneId) => {
-    setScannerState((prev) => ({
-      ...prev,
-      activePlane,
     }));
   };
 
@@ -89,6 +81,7 @@ export default function App() {
   const handleReset = () => {
     sweepDirectionRef.current = 1;
     setScannerState(createInitialScannerState());
+    setSelectedSystem('all');
   };
 
   const handleUpdateDay = (index: number, updated: DailyBiometricLog) => {
@@ -107,9 +100,6 @@ export default function App() {
     );
   };
 
-  const selectedDay = days[selectedDayIndex] ?? days[0];
-  const systemEvaluation = evaluateDailySystems(selectedDay);
-
   return (
     <div className="flex min-h-screen flex-col bg-[#07090E] text-slate-100">
       <Header
@@ -120,23 +110,30 @@ export default function App() {
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-stretch">
           <CalibrationSidebar
-            activeLayer={scannerState.activeLayer}
-            activePlane={scannerState.activePlane}
+            scores={systemEvaluation.scores}
+            selectedSystem={selectedSystem}
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
-            onSelectLayer={handleSelectLayer}
-            onSelectPlane={handleSelectPlane}
+            onSelectSystem={setSelectedSystem}
+            onHoverSystem={setHoveredSystem}
             onChangeSliceDepth={handleChangeSliceDepth}
             onReset={handleReset}
           />
 
           <ScannerViewport
-            activeLayer={scannerState.activeLayer}
-            activePlane={scannerState.activePlane}
+            days={days}
+            selectedDayIndex={selectedDayIndex}
+            selectedDay={selectedDay}
+            scores={systemEvaluation.scores}
+            causalLinks={systemEvaluation.causalLinks}
+            selectedSystem={selectedSystem}
+            hoveredSystem={hoveredSystem}
             sliceDepthPercent={scannerState.sliceDepthPercent}
             sliceSummary={sliceSummary}
             isScanning={scannerState.isScanning}
-            selectedDay={selectedDay}
+            onSelectDay={setSelectedDayIndex}
+            onSelectSystem={setSelectedSystem}
+            onHoverSystem={setHoveredSystem}
             onSelectSliceDepth={handleChangeSliceDepth}
           />
         </div>
@@ -152,6 +149,8 @@ export default function App() {
         <SystemScoresPanel
           selectedDay={selectedDay}
           evaluation={systemEvaluation}
+          selectedSystem={selectedSystem}
+          onSelectSystem={setSelectedSystem}
         />
 
         <ModuleOverview />

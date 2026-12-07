@@ -1,14 +1,16 @@
-import { useState } from 'react';
 import { DailyBiometricLog } from '../data/demoProfile';
 import {
   BODY_SYSTEM_LABELS,
   BodySystemId,
   DailyTwinEvaluation,
 } from '../engine/systemScoringEngine';
+import { getScoreVisualTone } from './InteractiveBodySvg';
 
 interface SystemScoresPanelProps {
   selectedDay: DailyBiometricLog;
   evaluation: DailyTwinEvaluation;
+  selectedSystem: BodySystemId | 'all';
+  onSelectSystem: (system: BodySystemId | 'all') => void;
 }
 
 const SYSTEM_ORDER: BodySystemId[] = [
@@ -23,9 +25,9 @@ const SYSTEM_ORDER: BodySystemId[] = [
 export function SystemScoresPanel({
   selectedDay,
   evaluation,
+  selectedSystem,
+  onSelectSystem,
 }: SystemScoresPanelProps) {
-  const [selectedSystem, setSelectedSystem] = useState<BodySystemId | 'all'>('all');
-
   const visibleLinks =
     selectedSystem === 'all'
       ? evaluation.causalLinks
@@ -59,7 +61,7 @@ export function SystemScoresPanel({
 
         <button
           type="button"
-          onClick={() => setSelectedSystem('all')}
+          onClick={() => onSelectSystem('all')}
           disabled={selectedSystem === 'all'}
           className={`min-h-[36px] rounded-md border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
             selectedSystem === 'all'
@@ -79,6 +81,7 @@ export function SystemScoresPanel({
       >
         {SYSTEM_ORDER.map((systemId) => {
           const score = evaluation.scores[systemId];
+          const tone = getScoreVisualTone(score);
           const isSelected = selectedSystem === systemId;
           const systemLinkCount = evaluation.causalLinks.filter(
             (link) => link.system === systemId
@@ -91,7 +94,7 @@ export function SystemScoresPanel({
               role="tab"
               aria-selected={isSelected}
               onClick={() =>
-                setSelectedSystem((prev) => (prev === systemId ? 'all' : systemId))
+                onSelectSystem(selectedSystem === systemId ? 'all' : systemId)
               }
               className={`flex flex-col items-start px-5 py-4 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-400 cursor-pointer ${
                 isSelected
@@ -108,12 +111,15 @@ export function SystemScoresPanel({
               </span>
 
               <div className="mt-2 flex items-baseline font-mono tabular-nums">
-                <span className="text-3xl font-semibold text-slate-100">{score}</span>
+                <span className={`text-3xl font-semibold ${tone.textClass}`}>
+                  {score}
+                </span>
                 <span className="ml-1 text-xs text-slate-500">/ 100</span>
               </div>
 
-              <span className="mt-1.5 font-mono text-[11px] tabular-nums text-slate-500">
-                {systemLinkCount} {systemLinkCount === 1 ? 'factor' : 'factors'}
+              <span className="mt-1.5 font-mono text-[11px] tabular-nums text-slate-400">
+                {tone.label} · {systemLinkCount}{' '}
+                {systemLinkCount === 1 ? 'factor' : 'factors'}
               </span>
             </button>
           );
