@@ -571,13 +571,13 @@ export function ScannerViewport({
         </div>
 
         {/* 3-Column Causal Network Stage: [Left Lifestyle Cards] — [Body SVG] — [Right Lifestyle Cards] */}
-        <div className="relative z-20 my-auto grid grid-cols-1 items-center gap-4 md:grid-cols-[188px_minmax(220px,1fr)_188px] md:gap-5 xl:grid-cols-[206px_minmax(250px,1fr)_206px]">
+        <div className="my-auto grid grid-cols-1 items-center gap-4 md:grid-cols-[188px_minmax(220px,1fr)_188px] md:gap-5 xl:grid-cols-[206px_minmax(250px,1fr)_206px]">
           {/* Left Lifestyle Input Cards: Sleep, Food, Movement */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 md:flex md:flex-col md:gap-4">
+          <div className="relative z-20 grid grid-cols-1 gap-2.5 sm:grid-cols-3 md:flex md:flex-col md:gap-4">
             {leftCards.map((card) => renderLifestyleCard(card))}
           </div>
 
-          {/* Center Interactive 6-System Human Body SVG (shown first on mobile) */}
+          {/* Center Interactive 6-System Human Body SVG (shown first on mobile, unisolated for screen blending) */}
           <div className="order-first flex flex-col items-center justify-center py-2 md:order-none md:py-0">
             <InteractiveBodySvg
               dayKey={redrawKey}
@@ -591,7 +591,7 @@ export function ScannerViewport({
           </div>
 
           {/* Right Lifestyle Input Cards: Screen Time, Stress */}
-          <div className="grid grid-cols-2 gap-2.5 md:flex md:flex-col md:gap-4">
+          <div className="relative z-20 grid grid-cols-2 gap-2.5 md:flex md:flex-col md:gap-4">
             {rightCards.map((card) => renderLifestyleCard(card))}
           </div>
         </div>
