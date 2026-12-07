@@ -91,9 +91,9 @@ export function SystemDetailDrawer({
       aria-modal="true"
       aria-labelledby="system-drawer-title"
     >
-      {/* Subtle click-outside backdrop */}
+      {/* Subtle click-outside backdrop keeping highlighted causal lines visible */}
       <div
-        className="fixed inset-0 bg-black/50 transition-opacity"
+        className="fixed inset-0 bg-black/30 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />

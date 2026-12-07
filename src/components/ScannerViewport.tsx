@@ -1,10 +1,21 @@
-import { useState, type MouseEvent } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
 import { DailyBiometricLog } from '../data/demoProfile';
 import { ScanPlaneId } from '../data/scannerConfig';
 import {
+  aggregateCausalEdges,
   BODY_SYSTEM_LABELS,
   BodySystemId,
+  buildLifestyleCards,
   CausalLink,
+  LifestyleCategory,
+  LifestyleCardData,
   SystemScores,
 } from '../engine/systemScoringEngine';
 import {
@@ -34,6 +45,28 @@ interface ScannerViewportProps {
   onSelectSliceDepth: (depth: number) => void;
 }
 
+interface AnchorPoint {
+  x: number;
+  y: number;
+}
+
+interface MeasuredAnchors {
+  width: number;
+  height: number;
+  cards: Partial<Record<LifestyleCategory, AnchorPoint>>;
+  systems: Partial<Record<BodySystemId, AnchorPoint>>;
+}
+
+function getEdgeStrokeColor(netDelta: number): string {
+  if (netDelta >= 0) {
+    return '#10B981';
+  }
+  if (netDelta <= -14) {
+    return '#F43F5E';
+  }
+  return '#F59E0B';
+}
+
 export function ScannerViewport({
   days,
   selectedDayIndex,
@@ -50,17 +83,123 @@ export function ScannerViewport({
   onHoverSystem,
   onSelectSliceDepth,
 }: ScannerViewportProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [pointerReading, setPointerReading] = useState<CrosshairReading | null>(null);
+  const [hoveredCategory, setHoveredCategory] = useState<LifestyleCategory | null>(null);
+  const [lockedCategory, setLockedCategory] = useState<LifestyleCategory | null>(null);
+  const [anchors, setAnchors] = useState<MeasuredAnchors>({
+    width: 0,
+    height: 0,
+    cards: {},
+    systems: {},
+  });
 
-  const inspectedSystem: BodySystemId | null =
+  const lifestyleCards = useMemo(() => buildLifestyleCards(selectedDay), [selectedDay]);
+  const leftCards = useMemo(
+    () => lifestyleCards.filter((card) => card.side === 'left'),
+    [lifestyleCards]
+  );
+  const rightCards = useMemo(
+    () => lifestyleCards.filter((card) => card.side === 'right'),
+    [lifestyleCards]
+  );
+  const causalEdges = useMemo(
+    () => aggregateCausalEdges(causalLinks),
+    [causalLinks]
+  );
+
+  const activeCategory = hoveredCategory ?? lockedCategory;
+  const focusedSystem: BodySystemId | null =
     hoveredSystem ?? (selectedSystem !== 'all' ? selectedSystem : null);
 
-  const inspectedScore = inspectedSystem ? scores[inspectedSystem] : null;
+  // Systems highlighted when hovering/selecting a lifestyle input card
+  const highlightedSystemsByCard = useMemo(() => {
+    if (!activeCategory) {
+      return null;
+    }
+    const targets = new Set<BodySystemId>();
+    for (const edge of causalEdges) {
+      if (edge.category === activeCategory) {
+        targets.add(edge.system);
+      }
+    }
+    return targets;
+  }, [activeCategory, causalEdges]);
+
+  const measureAnchors = useCallback(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl) {
+      return;
+    }
+
+    const stageRect = stageEl.getBoundingClientRect();
+    const nextCards: Partial<Record<LifestyleCategory, AnchorPoint>> = {};
+    const nextSystems: Partial<Record<BodySystemId, AnchorPoint>> = {};
+
+    const cardEls = stageEl.querySelectorAll<HTMLElement>('[data-card-anchor]');
+    cardEls.forEach((el) => {
+      const key = el.dataset.cardAnchor as LifestyleCategory | undefined;
+      if (!key) {
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      nextCards[key] = {
+        x: rect.left - stageRect.left + rect.width / 2,
+        y: rect.top - stageRect.top + rect.height / 2,
+      };
+    });
+
+    const systemEls = stageEl.querySelectorAll<SVGElement>('[data-system-anchor]');
+    systemEls.forEach((el) => {
+      const key = el.dataset.systemAnchor as BodySystemId | undefined;
+      if (!key) {
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      nextSystems[key] = {
+        x: rect.left - stageRect.left + rect.width / 2,
+        y: rect.top - stageRect.top + rect.height / 2,
+      };
+    });
+
+    setAnchors({
+      width: stageRect.width,
+      height: stageRect.height,
+      cards: nextCards,
+      systems: nextSystems,
+    });
+  }, []);
+
+  const redrawKey = `${selectedDay.id}-${selectedDayIndex}`;
+
+  useLayoutEffect(() => {
+    measureAnchors();
+    const rafId = window.requestAnimationFrame(measureAnchors);
+
+    const stageEl = stageRef.current;
+    if (!stageEl || typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const observer = new ResizeObserver(() => {
+      measureAnchors();
+    });
+    observer.observe(stageEl);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [measureAnchors, redrawKey]);
+
+  const inspectedScore = focusedSystem ? scores[focusedSystem] : null;
   const inspectedTone =
     inspectedScore !== null ? getScoreVisualTone(inspectedScore) : null;
-  const topCausalLink = inspectedSystem
-    ? causalLinks.find((link) => link.system === inspectedSystem) ?? null
-    : causalLinks[0] ?? null;
+  const topCausalLink = focusedSystem
+    ? causalLinks.find((link) => link.system === focusedSystem) ?? null
+    : activeCategory
+      ? causalLinks.find((link) => link.category === activeCategory) ?? null
+      : causalLinks[0] ?? null;
 
   const handleMouseMove = (event: MouseEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -77,8 +216,111 @@ export function ScannerViewport({
 
   const formatSignedMm = (value: number) => `${value >= 0 ? '+' : ''}${value} mm`;
 
-  // Key forces clean SVG redraw whenever day switches
-  const redrawKey = `${selectedDay.id}-${selectedDayIndex}`;
+  const renderLifestyleCard = (card: LifestyleCardData) => {
+    const cardEdges = causalEdges.filter((edge) => edge.category === card.category);
+    const matchingSystemEdge = focusedSystem
+      ? cardEdges.find((edge) => edge.system === focusedSystem) ?? null
+      : null;
+
+    const isCardActive =
+      activeCategory === card.category || Boolean(matchingSystemEdge);
+    const isCardDimmed =
+      (activeCategory !== null && activeCategory !== card.category) ||
+      (focusedSystem !== null && !matchingSystemEdge);
+
+    const totalNet = matchingSystemEdge
+      ? matchingSystemEdge.netDelta
+      : cardEdges.reduce((sum, edge) => sum + edge.netDelta, 0);
+
+    const portColorClass =
+      cardEdges.length === 0
+        ? 'border-slate-600 bg-slate-800'
+        : totalNet >= 0
+          ? 'border-emerald-400 bg-emerald-400/30'
+          : totalNet <= -14
+            ? 'border-rose-400 bg-rose-400/30'
+            : 'border-amber-400 bg-amber-400/30';
+
+    return (
+      <button
+        key={card.category}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setLockedCategory((prev) => (prev === card.category ? null : card.category));
+        }}
+        onMouseEnter={() => setHoveredCategory(card.category)}
+        onMouseLeave={() => setHoveredCategory(null)}
+        aria-pressed={lockedCategory === card.category}
+        className={`relative z-20 flex w-full flex-col rounded-md border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+          isCardActive
+            ? 'border-cyan-400/70 bg-[#0F1624] opacity-100'
+            : isCardDimmed
+              ? 'border-slate-800/80 bg-[#0B0F19]/85 opacity-45 hover:opacity-85'
+              : 'border-slate-800 bg-[#0B0F19]/95 opacity-100 hover:border-slate-700'
+        }`}
+      >
+        {/* Connector anchor port on the edge facing the human body */}
+        <span
+          data-card-anchor={card.category}
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1/2 hidden h-2.5 w-2.5 -translate-y-1/2 rounded-full border md:block ${portColorClass} ${
+            card.side === 'left' ? '-right-1.5' : '-left-1.5'
+          }`}
+        />
+
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-xs font-semibold tracking-wide text-slate-200 whitespace-nowrap">
+            {card.title}
+          </span>
+          <span className="font-mono text-xs font-semibold tabular-nums text-cyan-300 whitespace-nowrap">
+            {card.primaryMetric}
+          </span>
+        </div>
+
+        <div className="mt-1 font-mono text-[11px] text-slate-400 truncate">
+          {card.secondaryMetric}
+        </div>
+
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 font-mono text-[10px] tabular-nums">
+          {matchingSystemEdge ? (
+            <>
+              <span className="text-slate-300">
+                {BODY_SYSTEM_LABELS[matchingSystemEdge.system]}
+              </span>
+              <span
+                className={
+                  matchingSystemEdge.netDelta < 0
+                    ? 'font-semibold text-amber-300'
+                    : 'font-semibold text-emerald-400'
+                }
+              >
+                {matchingSystemEdge.netDelta >= 0
+                  ? `+${matchingSystemEdge.netDelta}`
+                  : matchingSystemEdge.netDelta}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-slate-500">
+                {cardEdges.length}{' '}
+                {cardEdges.length === 1 ? 'system link' : 'system links'}
+              </span>
+              {cardEdges.length > 0 && (
+                <span
+                  className={
+                    totalNet < 0 ? 'text-amber-300' : 'text-emerald-400'
+                  }
+                >
+                  {totalNet >= 0 ? `+${totalNet}` : totalNet}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </button>
+    );
+  };
 
   return (
     <section
@@ -100,7 +342,7 @@ export function ScannerViewport({
             <span className="text-slate-200">{selectedDay.profileTag}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-cyan-300">
-              {isScanning ? 'Sweep Active' : 'Interactive Mode'}
+              {causalEdges.length} active causal paths
             </span>
           </div>
         </div>
@@ -133,71 +375,23 @@ export function ScannerViewport({
         </div>
       </div>
 
-      {/* Interactive Human Body Medical Scanner Stage */}
+      {/* Interactive Human Body Medical Scanner Stage with Lifestyle Input Cards & Animated Causal Lines */}
       <div
+        ref={stageRef}
         role="region"
-        aria-label="Interactive human body scanner. Click any of the six anatomical systems to inspect it."
+        aria-label="Interactive human body scanner with animated causal pathways from lifestyle inputs."
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setPointerReading(null)}
         onClick={handleStageClick}
-        className="scanner-grid relative flex min-h-[480px] flex-1 cursor-crosshair flex-col items-center justify-center overflow-hidden bg-[#070A12] px-4 py-7 sm:min-h-[540px]"
+        className="scanner-grid relative flex min-h-[520px] flex-1 cursor-crosshair flex-col justify-between overflow-hidden bg-[#070A12] px-4 py-6 sm:px-5 sm:py-7"
       >
         <div className="scanner-grid-fine pointer-events-none absolute inset-0 opacity-60" />
 
         {/* Corner calibration brackets */}
-        <div className="pointer-events-none absolute left-4 top-4 h-5 w-5 border-l border-t border-cyan-400/50" />
-        <div className="pointer-events-none absolute right-4 top-4 h-5 w-5 border-r border-t border-cyan-400/50" />
-        <div className="pointer-events-none absolute bottom-4 left-4 h-5 w-5 border-b border-l border-cyan-400/50" />
-        <div className="pointer-events-none absolute bottom-4 right-4 h-5 w-5 border-b border-r border-cyan-400/50" />
-
-        {/* Top-left Score Scale Legend (color + explicit text labels) */}
-        <div className="pointer-events-none absolute left-5 top-5 z-20 flex flex-col gap-1 font-mono text-[11px] text-slate-400">
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-xs bg-emerald-400" aria-hidden="true" />
-            <span>Optimal 75–100</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-xs bg-amber-400" aria-hidden="true" />
-            <span>Moderate 55–74</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-xs bg-rose-400" aria-hidden="true" />
-            <span>Strained 0–54</span>
-          </div>
-        </div>
-
-        {/* Top-right Active / Hovered System HUD Readout */}
-        <div className="pointer-events-none absolute right-5 top-5 z-20 text-right font-mono text-xs tabular-nums">
-          {inspectedSystem && inspectedTone && inspectedScore !== null ? (
-            <div>
-              <div className="text-slate-200">
-                {BODY_SYSTEM_LABELS[inspectedSystem]}
-              </div>
-              <div className={`mt-0.5 text-base font-semibold ${inspectedTone.textClass}`}>
-                {inspectedScore} / 100 · {inspectedTone.label}
-              </div>
-            </div>
-          ) : (
-            <div className="text-slate-400">
-              <div>All 6 Systems Active</div>
-              <div className="mt-0.5 text-[11px] text-slate-500">
-                Click any body layer to isolate
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Vertical axis scale ticks on left */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-16 left-5 top-24 hidden flex-col justify-between font-mono text-[10px] tabular-nums text-slate-500 sm:flex"
-        >
-          <span>1750</span>
-          <span>1310</span>
-          <span>875</span>
-          <span>440</span>
-          <span>0 mm</span>
-        </div>
+        <div className="pointer-events-none absolute left-3 top-3 h-4 w-4 border-l border-t border-cyan-400/50" />
+        <div className="pointer-events-none absolute right-3 top-3 h-4 w-4 border-r border-t border-cyan-400/50" />
+        <div className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 border-b border-l border-cyan-400/50" />
+        <div className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 border-b border-r border-cyan-400/50" />
 
         {/* Dynamic Horizontal Scan Beam (compositor-only transform) */}
         <div
@@ -210,49 +404,221 @@ export function ScannerViewport({
               transform: `translateY(${sliceDepthPercent}%)`,
             }}
           >
-            <div className="h-px w-full bg-cyan-400/75 shadow-[0_0_14px_rgba(34,211,238,0.55)]" />
+            <div className="h-px w-full bg-cyan-400/65 shadow-[0_0_12px_rgba(34,211,238,0.45)]" />
           </div>
         </div>
 
-        {/* Interactive 6-System Human Body SVG */}
-        <div className="relative z-20 flex flex-col items-center">
-          <InteractiveBodySvg
-            dayKey={redrawKey}
-            scores={scores}
-            selectedSystem={selectedSystem}
-            hoveredSystem={hoveredSystem}
-            onSelectSystem={onSelectSystem}
-            onHoverSystem={onHoverSystem}
-          />
+        {/* Measured Animated SVG Causal Connector Overlay (md+ horizontal layout) */}
+        {anchors.width > 0 && anchors.height > 0 && (
+          <svg
+            aria-hidden="true"
+            width={anchors.width}
+            height={anchors.height}
+            viewBox={`0 0 ${anchors.width} ${anchors.height}`}
+            className="pointer-events-none absolute inset-0 z-15 hidden h-full w-full md:block"
+          >
+            <defs>
+              <filter id="causal-line-glow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            {causalEdges.map((edge) => {
+              const start = anchors.cards[edge.category];
+              const end = anchors.systems[edge.system];
+              if (!start || !end) {
+                return null;
+              }
+
+              const isEdgeHighlighted =
+                (focusedSystem !== null && edge.system === focusedSystem) ||
+                (activeCategory !== null && edge.category === activeCategory);
+
+              const hasFocusContext =
+                focusedSystem !== null || activeCategory !== null;
+
+              const strokeColor = getEdgeStrokeColor(edge.netDelta);
+              const dx = end.x - start.x;
+              const cx1 = start.x + dx * 0.48;
+              const cx2 = end.x - dx * 0.42;
+              const pathData = `M ${start.x} ${start.y} C ${cx1} ${start.y}, ${cx2} ${end.y}, ${end.x} ${end.y}`;
+
+              // Midpoint of cubic Bezier at t = 0.5 for highlighted delta badge
+              const midX = 0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
+              const midY = 0.125 * start.y + 0.375 * start.y + 0.375 * end.y + 0.125 * end.y;
+
+              return (
+                <g
+                  key={`${edge.category}-${edge.system}`}
+                  style={{
+                    opacity: hasFocusContext
+                      ? isEdgeHighlighted
+                        ? 1
+                        : 0.09
+                      : 0.42,
+                    transition: 'opacity 180ms ease-out',
+                  }}
+                >
+                  {/* Subtle solid base trace for highlighted edges */}
+                  {isEdgeHighlighted && (
+                    <path
+                      d={pathData}
+                      fill="none"
+                      stroke={strokeColor}
+                      strokeWidth="3.2"
+                      strokeOpacity="0.22"
+                      filter="url(#causal-line-glow)"
+                    />
+                  )}
+
+                  {/* Animated flowing dashed causal line */}
+                  <path
+                    d={pathData}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={isEdgeHighlighted ? '2.2' : '1.35'}
+                    strokeLinecap="round"
+                    className={
+                      isEdgeHighlighted
+                        ? 'causal-line-flow-active'
+                        : 'causal-line-flow'
+                    }
+                    filter={isEdgeHighlighted ? 'url(#causal-line-glow)' : undefined}
+                  />
+
+                  {/* Endpoint node at target organ/system */}
+                  <circle
+                    cx={end.x}
+                    cy={end.y}
+                    r={isEdgeHighlighted ? '4' : '2.2'}
+                    fill="#070A12"
+                    stroke={strokeColor}
+                    strokeWidth={isEdgeHighlighted ? '2' : '1.3'}
+                  />
+
+                  {/* Compact tabular delta marker when highlighted */}
+                  {isEdgeHighlighted && (
+                    <g transform={`translate(${midX}, ${midY})`}>
+                      <rect
+                        x="-18"
+                        y="-9"
+                        width="36"
+                        height="18"
+                        rx="3"
+                        fill="#07090E"
+                        stroke={strokeColor}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x="0"
+                        y="3.5"
+                        textAnchor="middle"
+                        fill={strokeColor}
+                        fontSize="10"
+                        fontWeight="600"
+                        fontFamily="JetBrains Mono, monospace"
+                      >
+                        {edge.netDelta >= 0 ? `+${edge.netDelta}` : edge.netDelta}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
+        {/* Top HUD Status Bar inside stage */}
+        <div className="relative z-20 flex flex-wrap items-start justify-between gap-3 pb-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-xs bg-emerald-400" aria-hidden="true" />
+              Optimal 75–100 / Positive
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-xs bg-amber-400" aria-hidden="true" />
+              Moderate 55–74 / Strain
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-xs bg-rose-400" aria-hidden="true" />
+              Strained 0–54 / Heavy
+            </span>
+          </div>
+
+          <div className="font-mono text-xs tabular-nums text-right">
+            {focusedSystem && inspectedTone && inspectedScore !== null ? (
+              <span className={inspectedTone.textClass}>
+                {BODY_SYSTEM_LABELS[focusedSystem]}: {inspectedScore} / 100 · {inspectedTone.label}
+              </span>
+            ) : (
+              <span className="text-slate-400">
+                Click a body layer or lifestyle card to highlight paths
+              </span>
+            )}
+          </div>
         </div>
 
-        {/* Bottom-left Crosshair Coordinates */}
-        <div className="pointer-events-none absolute bottom-4 left-5 z-20 font-mono text-[11px] tabular-nums text-slate-300">
-          {pointerReading ? (
-            <div className="flex items-center gap-3">
-              <span>
-                X:{' '}
-                <strong className="font-medium text-cyan-300">
-                  {formatSignedMm(pointerReading.horizontalMm)}
-                </strong>
-              </span>
-              <span>
-                Y:{' '}
-                <strong className="font-medium text-cyan-300">
-                  {pointerReading.verticalMm} mm
-                </strong>
-              </span>
-            </div>
-          ) : (
-            <span className="text-slate-500">Click any anatomical system layer</span>
-          )}
+        {/* 3-Column Causal Network Stage: [Left Lifestyle Cards] — [Body SVG] — [Right Lifestyle Cards] */}
+        <div className="relative z-20 my-auto grid grid-cols-1 items-center gap-5 md:grid-cols-[188px_minmax(220px,1fr)_188px] xl:grid-cols-[206px_minmax(250px,1fr)_206px]">
+          {/* Left Lifestyle Input Cards: Sleep, Food, Movement */}
+          <div className="flex flex-col gap-4">
+            {leftCards.map((card) => renderLifestyleCard(card))}
+          </div>
+
+          {/* Center Interactive 6-System Human Body SVG */}
+          <div className="flex flex-col items-center justify-center">
+            <InteractiveBodySvg
+              dayKey={redrawKey}
+              scores={scores}
+              selectedSystem={selectedSystem}
+              hoveredSystem={hoveredSystem}
+              highlightedSystems={highlightedSystemsByCard}
+              onSelectSystem={onSelectSystem}
+              onHoverSystem={onHoverSystem}
+            />
+          </div>
+
+          {/* Right Lifestyle Input Cards: Screen Time, Stress */}
+          <div className="flex flex-col gap-4">
+            {rightCards.map((card) => renderLifestyleCard(card))}
+          </div>
         </div>
 
-        {/* Bottom-right Slice Elevation */}
-        <div className="pointer-events-none absolute bottom-4 right-5 z-20 text-right font-mono text-[11px] tabular-nums">
-          <div className="text-cyan-300">{sliceSummary.regionName}</div>
-          <div className="text-slate-400">
-            Elevation {sliceSummary.elevationMm} mm
+        {/* Bottom Crosshair & Elevation Readout */}
+        <div className="relative z-20 flex items-end justify-between gap-4 pt-3 font-mono text-[11px] tabular-nums">
+          <div className="text-slate-300">
+            {pointerReading ? (
+              <div className="flex items-center gap-3">
+                <span>
+                  X:{' '}
+                  <strong className="font-medium text-cyan-300">
+                    {formatSignedMm(pointerReading.horizontalMm)}
+                  </strong>
+                </span>
+                <span>
+                  Y:{' '}
+                  <strong className="font-medium text-cyan-300">
+                    {pointerReading.verticalMm} mm
+                  </strong>
+                </span>
+              </div>
+            ) : (
+              <span className="text-slate-500">
+                {isScanning ? 'Automated sweep running' : 'Hover grid to probe coordinates'}
+              </span>
+            )}
+          </div>
+
+          <div className="text-right">
+            <span className="text-cyan-300">{sliceSummary.regionName}</span>
+            <span className="mx-2 text-slate-600" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-slate-400">{sliceSummary.elevationMm} mm</span>
           </div>
         </div>
       </div>
@@ -279,13 +645,13 @@ export function ScannerViewport({
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
             {selectedSystem === 'all'
-              ? 'Click any organ or pathway on the body to focus.'
-              : 'Click the layer again or choose All Systems to view full overlay.'}
+              ? 'Click any body layer to open details and highlight causal paths.'
+              : 'Showing highlighted causal lines driving this system.'}
           </p>
         </div>
 
         <div className="px-5 py-3.5">
-          <div className="text-xs text-slate-400">Top Causal Driver</div>
+          <div className="text-xs text-slate-400">Primary Causal Link</div>
           {topCausalLink ? (
             <>
               <div className="mt-1 font-mono text-xs text-slate-100">

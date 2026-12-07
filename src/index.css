@@ -66,6 +66,25 @@
   animation: body-redraw-sweep 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes causal-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.causal-line-flow {
+  stroke-dasharray: 6 6;
+  animation: causal-flow 1.6s linear infinite;
+}
+
+.causal-line-flow-active {
+  stroke-dasharray: 8 4;
+  animation: causal-flow 0.85s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

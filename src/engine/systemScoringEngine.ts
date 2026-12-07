@@ -13,10 +13,19 @@ export enum BodySystemId {
   Digestive = 'digestive',
 }
 
+export enum LifestyleCategory {
+  Sleep = 'sleep',
+  Food = 'food',
+  Movement = 'movement',
+  ScreenTime = 'screenTime',
+  Stress = 'stress',
+}
+
 export interface CausalLink {
   cause: string;
   effect: string;
   system: BodySystemId;
+  category: LifestyleCategory;
   delta: number;
 }
 
@@ -48,6 +57,14 @@ export const BODY_SYSTEM_LABELS: Record<BodySystemId, string> = {
   [BodySystemId.Digestive]: 'Digestive',
 };
 
+export const LIFESTYLE_CATEGORY_LABELS: Record<LifestyleCategory, string> = {
+  [LifestyleCategory.Sleep]: 'Sleep',
+  [LifestyleCategory.Food]: 'Food & Hydration',
+  [LifestyleCategory.Movement]: 'Movement',
+  [LifestyleCategory.ScreenTime]: 'Screen Time',
+  [LifestyleCategory.Stress]: 'Stress',
+};
+
 /**
  * Clamp any raw system score into the normalized 0-100 integer range.
  */
@@ -61,6 +78,7 @@ function formatSignedDelta(delta: number): string {
 
 function createLink(
   system: BodySystemId,
+  category: LifestyleCategory,
   cause: string,
   effectLabel: string,
   delta: number
@@ -69,6 +87,7 @@ function createLink(
     cause,
     effect: `${effectLabel} ${formatSignedDelta(delta)}`,
     system,
+    category,
     delta,
   };
 }
@@ -86,35 +105,85 @@ export function evaluateNeuralSystem(day: DailyBiometricLog): SingleSystemEvalua
     const penalty = -Math.round((7 - day.sleepHours) * 11);
     score += penalty;
     links.push(
-      createLink(BodySystemId.Neural, `sleep ${day.sleepHours}h`, 'neural recovery', penalty)
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        `sleep ${day.sleepHours}h`,
+        'neural recovery',
+        penalty
+      )
     );
   } else if (day.sleepHours <= 9) {
     const bonus = 10;
     score += bonus;
     links.push(
-      createLink(BodySystemId.Neural, `sleep ${day.sleepHours}h`, 'neural recovery', bonus)
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        `sleep ${day.sleepHours}h`,
+        'neural recovery',
+        bonus
+      )
     );
   } else {
     const penalty = -4;
     score += penalty;
     links.push(
-      createLink(BodySystemId.Neural, `sleep ${day.sleepHours}h`, 'circadian grogginess', penalty)
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        `sleep ${day.sleepHours}h`,
+        'circadian grogginess',
+        penalty
+      )
     );
   }
 
   // Rule 2: Subjective sleep quality modifies deep neural restoration.
   if (day.sleepQuality === SleepQuality.Restorative) {
     score += 8;
-    links.push(createLink(BodySystemId.Neural, 'restorative sleep', 'synaptic recovery', 8));
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        'restorative sleep',
+        'synaptic recovery',
+        8
+      )
+    );
   } else if (day.sleepQuality === SleepQuality.Good) {
     score += 4;
-    links.push(createLink(BodySystemId.Neural, 'good sleep quality', 'synaptic recovery', 4));
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        'good sleep quality',
+        'synaptic recovery',
+        4
+      )
+    );
   } else if (day.sleepQuality === SleepQuality.Fair) {
     score -= 4;
-    links.push(createLink(BodySystemId.Neural, 'fair sleep quality', 'neural restoration', -4));
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        'fair sleep quality',
+        'neural restoration',
+        -4
+      )
+    );
   } else if (day.sleepQuality === SleepQuality.Poor) {
     score -= 10;
-    links.push(createLink(BodySystemId.Neural, 'poor sleep quality', 'neural restoration', -10));
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Sleep,
+        'poor sleep quality',
+        'neural restoration',
+        -10
+      )
+    );
   }
 
   // Rule 3: Psychological stress above 6 increases sympathetic load.
@@ -122,12 +191,24 @@ export function evaluateNeuralSystem(day: DailyBiometricLog): SingleSystemEvalua
     const penalty = -(day.stressLevel - 5) * 4;
     score += penalty;
     links.push(
-      createLink(BodySystemId.Neural, `stress ${day.stressLevel}/10`, 'neural load', penalty)
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'neural load',
+        penalty
+      )
     );
   } else if (day.stressLevel <= 3) {
     score += 6;
     links.push(
-      createLink(BodySystemId.Neural, `stress ${day.stressLevel}/10`, 'autonomic calm', 6)
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'autonomic calm',
+        6
+      )
     );
   }
 
@@ -136,17 +217,39 @@ export function evaluateNeuralSystem(day: DailyBiometricLog): SingleSystemEvalua
     const penalty = -Math.round((day.screenHours - 8) * 3);
     score += penalty;
     links.push(
-      createLink(BodySystemId.Neural, `screen ${day.screenHours}h`, 'cognitive fatigue', penalty)
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.ScreenTime,
+        `screen ${day.screenHours}h`,
+        'cognitive fatigue',
+        penalty
+      )
     );
   }
 
   // Rule 5: Productive focus window (4.5-7.5h) reflects stable executive tone.
   if (day.focusHours >= 4.5 && day.focusHours <= 7.5) {
     score += 4;
-    links.push(createLink(BodySystemId.Neural, `focus ${day.focusHours}h`, 'cognitive tone', 4));
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.ScreenTime,
+        `focus ${day.focusHours}h`,
+        'cognitive tone',
+        4
+      )
+    );
   } else if (day.focusHours < 4) {
     score -= 4;
-    links.push(createLink(BodySystemId.Neural, `focus ${day.focusHours}h`, 'mental sharpness', -4));
+    links.push(
+      createLink(
+        BodySystemId.Neural,
+        LifestyleCategory.ScreenTime,
+        `focus ${day.focusHours}h`,
+        'mental sharpness',
+        -4
+      )
+    );
   }
 
   return { score: clampScore(score), links };
@@ -163,13 +266,37 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
   // Rule 1: Daily ambulatory volume supports baseline cardiovascular tone.
   if (day.steps >= 10000) {
     score += 12;
-    links.push(createLink(BodySystemId.Cardio, `${day.steps} steps`, 'aerobic output', 12));
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'aerobic output',
+        12
+      )
+    );
   } else if (day.steps >= 7000) {
     score += 6;
-    links.push(createLink(BodySystemId.Cardio, `${day.steps} steps`, 'aerobic output', 6));
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'aerobic output',
+        6
+      )
+    );
   } else if (day.steps < 6000) {
     score -= 10;
-    links.push(createLink(BodySystemId.Cardio, `${day.steps} steps`, 'cardio activity', -10));
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'cardio activity',
+        -10
+      )
+    );
   }
 
   // Rule 2: Structured workout conditioning based on intensity and duration.
@@ -184,6 +311,7 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
     links.push(
       createLink(
         BodySystemId.Cardio,
+        LifestyleCategory.Movement,
         `${day.workoutMinutes}m ${day.workoutIntensity.toLowerCase()} workout`,
         'cardio conditioning',
         bonus
@@ -191,7 +319,15 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
     );
   } else if (day.workoutMinutes === 0) {
     score -= 4;
-    links.push(createLink(BodySystemId.Cardio, '0m workout', 'cardio stimulus', -4));
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Movement,
+        '0m workout',
+        'cardio stimulus',
+        -4
+      )
+    );
   }
 
   // Rule 3: High stress elevates vascular tension and heart-rate strain.
@@ -199,7 +335,13 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
     const penalty = -(day.stressLevel - 6) * 4;
     score += penalty;
     links.push(
-      createLink(BodySystemId.Cardio, `stress ${day.stressLevel}/10`, 'cardiac strain', penalty)
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'cardiac strain',
+        penalty
+      )
     );
   }
 
@@ -207,12 +349,24 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
   if (day.hydrationLiters < 2.0) {
     score -= 8;
     links.push(
-      createLink(BodySystemId.Cardio, `hydration ${day.hydrationLiters}L`, 'blood volume', -8)
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Food,
+        `hydration ${day.hydrationLiters}L`,
+        'blood volume',
+        -8
+      )
     );
   } else if (day.hydrationLiters >= 2.5) {
     score += 5;
     links.push(
-      createLink(BodySystemId.Cardio, `hydration ${day.hydrationLiters}L`, 'circulation', 5)
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Food,
+        `hydration ${day.hydrationLiters}L`,
+        'circulation',
+        5
+      )
     );
   }
 
@@ -220,7 +374,13 @@ export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvalua
   if (day.sleepHours < 6) {
     score -= 8;
     links.push(
-      createLink(BodySystemId.Cardio, `sleep ${day.sleepHours}h`, 'heart-rate recovery', -8)
+      createLink(
+        BodySystemId.Cardio,
+        LifestyleCategory.Sleep,
+        `sleep ${day.sleepHours}h`,
+        'heart-rate recovery',
+        -8
+      )
     );
   }
 
@@ -241,6 +401,7 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
     links.push(
       createLink(
         BodySystemId.Respiratory,
+        LifestyleCategory.Movement,
         `${day.workoutMinutes}m workout`,
         'ventilatory capacity',
         10
@@ -249,12 +410,24 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
   } else if (day.workoutMinutes >= 20) {
     score += 5;
     links.push(
-      createLink(BodySystemId.Respiratory, `${day.workoutMinutes}m workout`, 'oxygen uptake', 5)
+      createLink(
+        BodySystemId.Respiratory,
+        LifestyleCategory.Movement,
+        `${day.workoutMinutes}m workout`,
+        'oxygen uptake',
+        5
+      )
     );
   } else if (day.workoutMinutes === 0) {
     score -= 5;
     links.push(
-      createLink(BodySystemId.Respiratory, '0m workout', 'aerobic ventilation', -5)
+      createLink(
+        BodySystemId.Respiratory,
+        LifestyleCategory.Movement,
+        '0m workout',
+        'aerobic ventilation',
+        -5
+      )
     );
   }
 
@@ -262,7 +435,13 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
   if (day.steps >= 10000) {
     score += 6;
     links.push(
-      createLink(BodySystemId.Respiratory, `${day.steps} steps`, 'respiratory rhythm', 6)
+      createLink(
+        BodySystemId.Respiratory,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'respiratory rhythm',
+        6
+      )
     );
   }
 
@@ -273,6 +452,7 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
     links.push(
       createLink(
         BodySystemId.Respiratory,
+        LifestyleCategory.Movement,
         `sitting ${day.sittingHours}h`,
         'thoracic expansion',
         penalty
@@ -287,6 +467,7 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
     links.push(
       createLink(
         BodySystemId.Respiratory,
+        LifestyleCategory.Stress,
         `stress ${day.stressLevel}/10`,
         'breathing depth',
         penalty
@@ -300,6 +481,7 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
     links.push(
       createLink(
         BodySystemId.Respiratory,
+        LifestyleCategory.Food,
         `hydration ${day.hydrationLiters}L`,
         'airway hydration',
         -5
@@ -310,6 +492,7 @@ export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemE
     links.push(
       createLink(
         BodySystemId.Respiratory,
+        LifestyleCategory.Food,
         `hydration ${day.hydrationLiters}L`,
         'airway hydration',
         4
@@ -334,6 +517,7 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
     links.push(
       createLink(
         BodySystemId.Muscular,
+        LifestyleCategory.Movement,
         `${day.workoutMinutes}m high workout`,
         'acute muscle fatigue',
         -8
@@ -344,6 +528,7 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
     links.push(
       createLink(
         BodySystemId.Muscular,
+        LifestyleCategory.Movement,
         `${day.workoutMinutes}m moderate workout`,
         'muscular readiness',
         10
@@ -354,6 +539,7 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
     links.push(
       createLink(
         BodySystemId.Muscular,
+        LifestyleCategory.Movement,
         `${day.workoutMinutes}m light activity`,
         'active recovery',
         6
@@ -361,24 +547,50 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
     );
   } else if (day.workoutIntensity === WorkoutIntensity.Rest) {
     score += 4;
-    links.push(createLink(BodySystemId.Muscular, 'rest day', 'tissue recovery', 4));
+    links.push(
+      createLink(
+        BodySystemId.Muscular,
+        LifestyleCategory.Movement,
+        'rest day',
+        'tissue recovery',
+        4
+      )
+    );
   }
 
   // Rule 2: Dietary protein supports myofibrillar repair.
   if (day.meals.proteinG >= 130) {
     score += 10;
     links.push(
-      createLink(BodySystemId.Muscular, `protein ${day.meals.proteinG}g`, 'muscle repair', 10)
+      createLink(
+        BodySystemId.Muscular,
+        LifestyleCategory.Food,
+        `protein ${day.meals.proteinG}g`,
+        'muscle repair',
+        10
+      )
     );
   } else if (day.meals.proteinG >= 100) {
     score += 4;
     links.push(
-      createLink(BodySystemId.Muscular, `protein ${day.meals.proteinG}g`, 'muscle repair', 4)
+      createLink(
+        BodySystemId.Muscular,
+        LifestyleCategory.Food,
+        `protein ${day.meals.proteinG}g`,
+        'muscle repair',
+        4
+      )
     );
   } else {
     score -= 10;
     links.push(
-      createLink(BodySystemId.Muscular, `protein ${day.meals.proteinG}g`, 'protein synthesis', -10)
+      createLink(
+        BodySystemId.Muscular,
+        LifestyleCategory.Food,
+        `protein ${day.meals.proteinG}g`,
+        'protein synthesis',
+        -10
+      )
     );
   }
 
@@ -386,12 +598,24 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
   if (day.sleepHours >= 7.5) {
     score += 8;
     links.push(
-      createLink(BodySystemId.Muscular, `sleep ${day.sleepHours}h`, 'muscle recovery', 8)
+      createLink(
+        BodySystemId.Muscular,
+        LifestyleCategory.Sleep,
+        `sleep ${day.sleepHours}h`,
+        'muscle recovery',
+        8
+      )
     );
   } else if (day.sleepHours < 6) {
     score -= 12;
     links.push(
-      createLink(BodySystemId.Muscular, `sleep ${day.sleepHours}h`, 'muscle recovery', -12)
+      createLink(
+        BodySystemId.Muscular,
+        LifestyleCategory.Sleep,
+        `sleep ${day.sleepHours}h`,
+        'muscle recovery',
+        -12
+      )
     );
   }
 
@@ -401,6 +625,7 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
     links.push(
       createLink(
         BodySystemId.Muscular,
+        LifestyleCategory.Food,
         `hydration ${day.hydrationLiters}L`,
         'cellular hydration',
         4
@@ -411,6 +636,7 @@ export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEval
     links.push(
       createLink(
         BodySystemId.Muscular,
+        LifestyleCategory.Food,
         `hydration ${day.hydrationLiters}L`,
         'muscle hydration',
         -6
@@ -433,14 +659,36 @@ export function evaluateSkeletalSystem(day: DailyBiometricLog): SingleSystemEval
   if (day.steps >= 9000) {
     score += 10;
     links.push(
-      createLink(BodySystemId.Skeletal, `${day.steps} steps`, 'weight-bearing support', 10)
+      createLink(
+        BodySystemId.Skeletal,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'weight-bearing support',
+        10
+      )
     );
   } else if (day.steps >= 6000) {
     score += 4;
-    links.push(createLink(BodySystemId.Skeletal, `${day.steps} steps`, 'joint mobility', 4));
+    links.push(
+      createLink(
+        BodySystemId.Skeletal,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'joint mobility',
+        4
+      )
+    );
   } else {
     score -= 8;
-    links.push(createLink(BodySystemId.Skeletal, `${day.steps} steps`, 'weight-bearing load', -8));
+    links.push(
+      createLink(
+        BodySystemId.Skeletal,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'weight-bearing load',
+        -8
+      )
+    );
   }
 
   // Rule 2: Sitting beyond 8h increases spinal and hip joint compression.
@@ -448,12 +696,24 @@ export function evaluateSkeletalSystem(day: DailyBiometricLog): SingleSystemEval
     const penalty = -Math.round((day.sittingHours - 8) * 4);
     score += penalty;
     links.push(
-      createLink(BodySystemId.Skeletal, `sitting ${day.sittingHours}h`, 'postural strain', penalty)
+      createLink(
+        BodySystemId.Skeletal,
+        LifestyleCategory.Movement,
+        `sitting ${day.sittingHours}h`,
+        'postural strain',
+        penalty
+      )
     );
   } else if (day.sittingHours <= 6) {
     score += 6;
     links.push(
-      createLink(BodySystemId.Skeletal, `sitting ${day.sittingHours}h`, 'spinal alignment', 6)
+      createLink(
+        BodySystemId.Skeletal,
+        LifestyleCategory.Movement,
+        `sitting ${day.sittingHours}h`,
+        'spinal alignment',
+        6
+      )
     );
   }
 
@@ -461,7 +721,13 @@ export function evaluateSkeletalSystem(day: DailyBiometricLog): SingleSystemEval
   if (day.meals.proteinG >= 120) {
     score += 5;
     links.push(
-      createLink(BodySystemId.Skeletal, `protein ${day.meals.proteinG}g`, 'structural support', 5)
+      createLink(
+        BodySystemId.Skeletal,
+        LifestyleCategory.Food,
+        `protein ${day.meals.proteinG}g`,
+        'structural support',
+        5
+      )
     );
   }
 
@@ -471,6 +737,7 @@ export function evaluateSkeletalSystem(day: DailyBiometricLog): SingleSystemEval
     links.push(
       createLink(
         BodySystemId.Skeletal,
+        LifestyleCategory.Movement,
         `${day.workoutMinutes}m high workout`,
         'joint impact load',
         -5
@@ -494,12 +761,24 @@ export function evaluateDigestiveSystem(day: DailyBiometricLog): SingleSystemEva
     const penalty = -Math.round((day.meals.sugarG - 50) * 0.6);
     score += penalty;
     links.push(
-      createLink(BodySystemId.Digestive, `sugar ${day.meals.sugarG}g`, 'glycemic load', penalty)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Food,
+        `sugar ${day.meals.sugarG}g`,
+        'glycemic load',
+        penalty
+      )
     );
   } else if (day.meals.sugarG <= 38) {
     score += 6;
     links.push(
-      createLink(BodySystemId.Digestive, `sugar ${day.meals.sugarG}g`, 'glycemic stability', 6)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Food,
+        `sugar ${day.meals.sugarG}g`,
+        'glycemic stability',
+        6
+      )
     );
   }
 
@@ -507,12 +786,24 @@ export function evaluateDigestiveSystem(day: DailyBiometricLog): SingleSystemEva
   if (day.hydrationLiters >= 2.5) {
     score += 8;
     links.push(
-      createLink(BodySystemId.Digestive, `hydration ${day.hydrationLiters}L`, 'gut motility', 8)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Food,
+        `hydration ${day.hydrationLiters}L`,
+        'gut motility',
+        8
+      )
     );
   } else if (day.hydrationLiters < 2.0) {
     score -= 10;
     links.push(
-      createLink(BodySystemId.Digestive, `hydration ${day.hydrationLiters}L`, 'gut motility', -10)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Food,
+        `hydration ${day.hydrationLiters}L`,
+        'gut motility',
+        -10
+      )
     );
   }
 
@@ -522,6 +813,7 @@ export function evaluateDigestiveSystem(day: DailyBiometricLog): SingleSystemEva
     links.push(
       createLink(
         BodySystemId.Digestive,
+        LifestyleCategory.Food,
         `${day.meals.calories} kcal`,
         'metabolic balance',
         5
@@ -530,12 +822,24 @@ export function evaluateDigestiveSystem(day: DailyBiometricLog): SingleSystemEva
   } else if (day.meals.calories > 2800) {
     score -= 6;
     links.push(
-      createLink(BodySystemId.Digestive, `${day.meals.calories} kcal`, 'digestive load', -6)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Food,
+        `${day.meals.calories} kcal`,
+        'digestive load',
+        -6
+      )
     );
   } else if (day.meals.calories < 1600) {
     score -= 6;
     links.push(
-      createLink(BodySystemId.Digestive, `${day.meals.calories} kcal`, 'energy intake', -6)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Food,
+        `${day.meals.calories} kcal`,
+        'energy intake',
+        -6
+      )
     );
   }
 
@@ -544,18 +848,38 @@ export function evaluateDigestiveSystem(day: DailyBiometricLog): SingleSystemEva
     const penalty = -(day.stressLevel - 6) * 4;
     score += penalty;
     links.push(
-      createLink(BodySystemId.Digestive, `stress ${day.stressLevel}/10`, 'gut motility', penalty)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Stress,
+        `stress ${day.stressLevel}/10`,
+        'gut motility',
+        penalty
+      )
     );
   }
 
   // Rule 5: Walking assists digestive transit; prolonged sitting slows it.
   if (day.steps >= 7500) {
     score += 4;
-    links.push(createLink(BodySystemId.Digestive, `${day.steps} steps`, 'digestive transit', 4));
+    links.push(
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Movement,
+        `${day.steps} steps`,
+        'digestive transit',
+        4
+      )
+    );
   } else if (day.sittingHours > 9) {
     score -= 5;
     links.push(
-      createLink(BodySystemId.Digestive, `sitting ${day.sittingHours}h`, 'digestive transit', -5)
+      createLink(
+        BodySystemId.Digestive,
+        LifestyleCategory.Movement,
+        `sitting ${day.sittingHours}h`,
+        'digestive transit',
+        -5
+      )
     );
   }
 
@@ -608,6 +932,21 @@ export interface SystemHabitReading {
   label: string;
   value: string;
   targetNote: string;
+}
+
+export interface AggregatedCausalEdge {
+  category: LifestyleCategory;
+  system: BodySystemId;
+  netDelta: number;
+  links: CausalLink[];
+}
+
+export interface LifestyleCardData {
+  category: LifestyleCategory;
+  title: string;
+  primaryMetric: string;
+  secondaryMetric: string;
+  side: 'left' | 'right';
 }
 
 /**
@@ -694,8 +1033,87 @@ export function getSystemDrivingHabits(
         { label: 'Hydration', value: `${day.hydrationLiters} L`, targetNote: 'Target 2.5+ L' },
         { label: 'Calories', value: `${day.meals.calories} kcal`, targetNote: '1,900–2,700 kcal' },
         { label: 'Stress Level', value: `${day.stressLevel} / 10`, targetNote: 'Lower than 7' },
-        { label: 'Movement / Sitting', value: `${day.steps.toLocaleString()} steps · ${day.sittingHours}h sit`, targetNote: '7,500+ steps' },
+        {
+          label: 'Movement / Sitting',
+          value: `${day.steps.toLocaleString()} steps · ${day.sittingHours}h sit`,
+          targetNote: '7,500+ steps',
+        },
       ];
   }
 }
 
+/**
+ * Pure helper aggregating raw causal links into unique (lifestyleCard -> bodySystem)
+ * directed edges with net signed delta for clean connector rendering.
+ */
+export function aggregateCausalEdges(causalLinks: CausalLink[]): AggregatedCausalEdge[] {
+  const edgeMap = new Map<string, AggregatedCausalEdge>();
+
+  for (const link of causalLinks) {
+    const key = `${link.category}->${link.system}`;
+    const existing = edgeMap.get(key);
+    if (existing) {
+      existing.netDelta += link.delta;
+      existing.links.push(link);
+    } else {
+      edgeMap.set(key, {
+        category: link.category,
+        system: link.system,
+        netDelta: link.delta,
+        links: [link],
+      });
+    }
+  }
+
+  return Array.from(edgeMap.values());
+}
+
+/**
+ * Pure helper formatting the five lifestyle input cards surrounding the body scanner.
+ */
+export function buildLifestyleCards(day: DailyBiometricLog): LifestyleCardData[] {
+  return [
+    {
+      category: LifestyleCategory.Sleep,
+      title: 'Sleep',
+      primaryMetric: `${day.sleepHours} hrs`,
+      secondaryMetric: day.sleepQuality,
+      side: 'left',
+    },
+    {
+      category: LifestyleCategory.Food,
+      title: 'Food',
+      primaryMetric: `${day.meals.calories} kcal`,
+      secondaryMetric: `${day.meals.proteinG}g pro · ${day.meals.sugarG}g sug · ${day.hydrationLiters}L`,
+      side: 'left',
+    },
+    {
+      category: LifestyleCategory.Movement,
+      title: 'Movement',
+      primaryMetric: `${day.steps.toLocaleString()} steps`,
+      secondaryMetric: `${day.workoutMinutes}m ${day.workoutIntensity.toLowerCase()} · ${day.sittingHours}h sit`,
+      side: 'left',
+    },
+    {
+      category: LifestyleCategory.ScreenTime,
+      title: 'Screen Time',
+      primaryMetric: `${day.screenHours} hrs`,
+      secondaryMetric: `${day.focusHours} hrs focus`,
+      side: 'right',
+    },
+    {
+      category: LifestyleCategory.Stress,
+      title: 'Stress',
+      primaryMetric: `${day.stressLevel} / 10`,
+      secondaryMetric:
+        day.stressLevel >= 8
+          ? 'High load'
+          : day.stressLevel >= 6
+            ? 'Elevated'
+            : day.stressLevel >= 4
+              ? 'Moderate'
+              : 'Low load',
+      side: 'right',
+    },
+  ];
+}

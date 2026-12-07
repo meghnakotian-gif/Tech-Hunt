@@ -46,6 +46,7 @@ interface InteractiveBodySvgProps {
   scores: SystemScores;
   selectedSystem: BodySystemId | 'all';
   hoveredSystem: BodySystemId | null;
+  highlightedSystems?: Set<BodySystemId> | null;
   onSelectSystem: (system: BodySystemId | 'all') => void;
   onHoverSystem: (system: BodySystemId | null) => void;
 }
@@ -55,6 +56,7 @@ export function InteractiveBodySvg({
   scores,
   selectedSystem,
   hoveredSystem,
+  highlightedSystems = null,
   onSelectSystem,
   onHoverSystem,
 }: InteractiveBodySvgProps) {
@@ -73,6 +75,9 @@ export function InteractiveBodySvg({
   };
 
   const getLayerOpacity = (system: BodySystemId): number => {
+    if (highlightedSystems && highlightedSystems.size > 0) {
+      return highlightedSystems.has(system) ? 1 : 0.22;
+    }
     if (selectedSystem === 'all') {
       if (hoveredSystem && hoveredSystem !== system) {
         return 0.32;
@@ -86,7 +91,9 @@ export function InteractiveBodySvg({
   };
 
   const isHighlighted = (system: BodySystemId): boolean =>
-    selectedSystem === system || hoveredSystem === system;
+    selectedSystem === system ||
+    hoveredSystem === system ||
+    Boolean(highlightedSystems?.has(system));
 
   const skeletalTone = getScoreVisualTone(scores.skeletal);
   const muscularTone = getScoreVisualTone(scores.muscular);
@@ -599,6 +606,16 @@ export function InteractiveBodySvg({
         </g>
         {/* Generous cranial hit area */}
         <circle cx="150" cy="56" r="30" fill="transparent" />
+      </g>
+
+      {/* Precision anchor markers measured by the causal-line SVG overlay */}
+      <g aria-hidden="true" className="pointer-events-none">
+        <circle data-system-anchor={BodySystemId.Neural} cx="150" cy="56" r="1" fill="transparent" />
+        <circle data-system-anchor={BodySystemId.Respiratory} cx="132" cy="160" r="1" fill="transparent" />
+        <circle data-system-anchor={BodySystemId.Cardio} cx="158" cy="160" r="1" fill="transparent" />
+        <circle data-system-anchor={BodySystemId.Digestive} cx="150" cy="232" r="1" fill="transparent" />
+        <circle data-system-anchor={BodySystemId.Skeletal} cx="150" cy="276" r="1" fill="transparent" />
+        <circle data-system-anchor={BodySystemId.Muscular} cx="186" cy="326" r="1" fill="transparent" />
       </g>
     </svg>
   );
