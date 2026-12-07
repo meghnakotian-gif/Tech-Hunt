@@ -55,7 +55,8 @@ interface MeasuredAnchors {
   width: number;
   height: number;
   cards: Partial<Record<LifestyleCategory, AnchorPoint>>;
-  systems: Partial<Record<BodySystemId, AnchorPoint>>;
+  systemsLeft: Partial<Record<BodySystemId, AnchorPoint>>;
+  systemsRight: Partial<Record<BodySystemId, AnchorPoint>>;
 }
 
 function getEdgeStrokeColor(netDelta: number): string {
@@ -93,10 +94,24 @@ export function ScannerViewport({
     width: 0,
     height: 0,
     cards: {},
-    systems: {},
+    systemsLeft: {},
+    systemsRight: {},
   });
 
   const lifestyleCards = useMemo(() => buildLifestyleCards(selectedDay), [selectedDay]);
+  const cardSideByCategory = useMemo(() => {
+    const map: Record<LifestyleCategory, 'left' | 'right'> = {
+      [LifestyleCategory.Sleep]: 'left',
+      [LifestyleCategory.Food]: 'left',
+      [LifestyleCategory.Movement]: 'left',
+      [LifestyleCategory.ScreenTime]: 'right',
+      [LifestyleCategory.Stress]: 'right',
+    };
+    for (const card of lifestyleCards) {
+      map[card.category] = card.side;
+    }
+    return map;
+  }, [lifestyleCards]);
   const leftCards = useMemo(
     () => lifestyleCards.filter((card) => card.side === 'left'),
     [lifestyleCards]
@@ -136,7 +151,8 @@ export function ScannerViewport({
 
     const stageRect = stageEl.getBoundingClientRect();
     const nextCards: Partial<Record<LifestyleCategory, AnchorPoint>> = {};
-    const nextSystems: Partial<Record<BodySystemId, AnchorPoint>> = {};
+    const nextSystemsLeft: Partial<Record<BodySystemId, AnchorPoint>> = {};
+    const nextSystemsRight: Partial<Record<BodySystemId, AnchorPoint>> = {};
 
     const cardEls = stageEl.querySelectorAll<HTMLElement>('[data-card-anchor]');
     cardEls.forEach((el) => {
@@ -151,14 +167,31 @@ export function ScannerViewport({
       };
     });
 
-    const systemEls = stageEl.querySelectorAll<SVGElement>('[data-system-anchor]');
-    systemEls.forEach((el) => {
-      const key = el.dataset.systemAnchor as BodySystemId | undefined;
+    const leftSystemEls = stageEl.querySelectorAll<SVGElement>(
+      '[data-system-anchor-left]'
+    );
+    leftSystemEls.forEach((el) => {
+      const key = el.dataset.systemAnchorLeft as BodySystemId | undefined;
       if (!key) {
         return;
       }
       const rect = el.getBoundingClientRect();
-      nextSystems[key] = {
+      nextSystemsLeft[key] = {
+        x: rect.left - stageRect.left + rect.width / 2,
+        y: rect.top - stageRect.top + rect.height / 2,
+      };
+    });
+
+    const rightSystemEls = stageEl.querySelectorAll<SVGElement>(
+      '[data-system-anchor-right]'
+    );
+    rightSystemEls.forEach((el) => {
+      const key = el.dataset.systemAnchorRight as BodySystemId | undefined;
+      if (!key) {
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      nextSystemsRight[key] = {
         x: rect.left - stageRect.left + rect.width / 2,
         y: rect.top - stageRect.top + rect.height / 2,
       };
@@ -168,7 +201,8 @@ export function ScannerViewport({
       width: stageRect.width,
       height: stageRect.height,
       cards: nextCards,
-      systems: nextSystems,
+      systemsLeft: nextSystemsLeft,
+      systemsRight: nextSystemsRight,
     });
   }, []);
 
@@ -423,7 +457,7 @@ export function ScannerViewport({
             width={anchors.width}
             height={anchors.height}
             viewBox={`0 0 ${anchors.width} ${anchors.height}`}
-            className="pointer-events-none absolute inset-0 z-15 hidden h-full w-full md:block"
+            className="pointer-events-none absolute inset-0 z-[15] hidden h-full w-full md:block"
           >
             <defs>
               <filter id="causal-line-glow" x="-20%" y="-20%" width="140%" height="140%">
@@ -435,10 +469,23 @@ export function ScannerViewport({
               </filter>
             </defs>
 
-            {causalEdges.map((edge) => {
+            {causalEdges.map((edge, edgeIndex) => {
+              const side = cardSideByCategory[edge.category];
               const start = anchors.cards[edge.category];
-              const end = anchors.systems[edge.system];
+              const end =
+                side === 'left'
+                  ? anchors.systemsLeft[edge.system]
+                  : anchors.systemsRight[edge.system];
+
               if (!start || !end) {
+                return null;
+              }
+
+              // Ensure the curve always flows inward from the card to its near-side organ zone
+              if (side === 'left' && end.x <= start.x) {
+                return null;
+              }
+              if (side === 'right' && end.x >= start.x) {
                 return null;
               }
 
@@ -451,13 +498,26 @@ export function ScannerViewport({
 
               const strokeColor = getEdgeStrokeColor(edge.netDelta);
               const dx = end.x - start.x;
-              const cx1 = start.x + dx * 0.48;
-              const cx2 = end.x - dx * 0.42;
-              const pathData = `M ${start.x} ${start.y} C ${cx1} ${start.y}, ${cx2} ${end.y}, ${end.x} ${end.y}`;
+              const dy = end.y - start.y;
 
-              // Midpoint of cubic Bezier at t = 0.5 for highlighted delta badge
-              const midX = 0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
-              const midY = 0.125 * start.y + 0.375 * start.y + 0.375 * end.y + 0.125 * end.y;
+              // Graceful curved S-arc with subtle fan-out bow so near-horizontal lines stay clearly curved
+              const curveBow =
+                Math.abs(dy) < 28
+                  ? (edgeIndex % 2 === 0 ? -24 : 24)
+                  : Math.sign(dy) * Math.min(26, Math.abs(dy) * 0.16);
+
+              const cx1 = start.x + dx * 0.42;
+              const cy1 = start.y + curveBow;
+              const cx2 = end.x - dx * 0.34;
+              const cy2 = end.y - curveBow * 0.35;
+
+              const pathData = `M ${start.x} ${start.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${end.x} ${end.y}`;
+
+              // Cubic Bezier midpoint at t = 0.5 for highlighted delta tag
+              const midX =
+                0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
+              const midY =
+                0.125 * start.y + 0.375 * cy1 + 0.375 * cy2 + 0.125 * end.y;
 
               return (
                 <g
@@ -466,8 +526,8 @@ export function ScannerViewport({
                     opacity: hasFocusContext
                       ? isEdgeHighlighted
                         ? 1
-                        : 0.09
-                      : 0.42,
+                        : 0.08
+                      : 0.44,
                     transition: 'opacity 180ms ease-out',
                   }}
                 >
@@ -478,17 +538,17 @@ export function ScannerViewport({
                       fill="none"
                       stroke={strokeColor}
                       strokeWidth="3.2"
-                      strokeOpacity="0.22"
+                      strokeOpacity="0.24"
                       filter="url(#causal-line-glow)"
                     />
                   )}
 
-                  {/* Animated flowing dashed causal line */}
+                  {/* Animated flowing curved dashed causal line terminating right on target zone */}
                   <path
                     d={pathData}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isEdgeHighlighted ? '2.2' : '1.35'}
+                    strokeWidth={isEdgeHighlighted ? '2.2' : '1.4'}
                     strokeLinecap="round"
                     className={
                       isEdgeHighlighted
@@ -498,14 +558,14 @@ export function ScannerViewport({
                     filter={isEdgeHighlighted ? 'url(#causal-line-glow)' : undefined}
                   />
 
-                  {/* Endpoint node at target organ/system */}
+                  {/* Crisp target termination ring directly on the organ zone edge */}
                   <circle
                     cx={end.x}
                     cy={end.y}
-                    r={isEdgeHighlighted ? '4' : '2.2'}
+                    r={isEdgeHighlighted ? '4.2' : '2.4'}
                     fill="#070A12"
                     stroke={strokeColor}
-                    strokeWidth={isEdgeHighlighted ? '2' : '1.3'}
+                    strokeWidth={isEdgeHighlighted ? '2' : '1.4'}
                   />
 
                   {/* Compact tabular delta marker when highlighted */}

@@ -611,14 +611,23 @@ export function InteractiveBodySvg({
           />
         )}
 
-        {/* Precision anchor markers measured by the causal-line SVG overlay */}
+        {/* Precision near-edge organ boundary anchors for left-side and right-side causal curves */}
         <g aria-hidden="true" className="pointer-events-none">
-          <circle data-system-anchor={BodySystemId.Neural} cx="160" cy="44" r="1" fill="transparent" />
-          <circle data-system-anchor={BodySystemId.Respiratory} cx="138" cy="134" r="1" fill="transparent" />
-          <circle data-system-anchor={BodySystemId.Cardio} cx="164" cy="134" r="1" fill="transparent" />
-          <circle data-system-anchor={BodySystemId.Digestive} cx="160" cy="196" r="1" fill="transparent" />
-          <circle data-system-anchor={BodySystemId.Skeletal} cx="160" cy="240" r="1" fill="transparent" />
-          <circle data-system-anchor={BodySystemId.Muscular} cx="186" cy="296" r="1" fill="transparent" />
+          {/* Left-edge anchors (targets for Sleep, Food, Movement cards) */}
+          <circle data-system-anchor-left={BodySystemId.Neural} cx="138" cy="44" r="1" fill="transparent" />
+          <circle data-system-anchor-left={BodySystemId.Respiratory} cx="126" cy="134" r="1" fill="transparent" />
+          <circle data-system-anchor-left={BodySystemId.Cardio} cx="149" cy="136" r="1" fill="transparent" />
+          <circle data-system-anchor-left={BodySystemId.Digestive} cx="130" cy="194" r="1" fill="transparent" />
+          <circle data-system-anchor-left={BodySystemId.Skeletal} cx="125" cy="240" r="1" fill="transparent" />
+          <circle data-system-anchor-left={BodySystemId.Muscular} cx="120" cy="296" r="1" fill="transparent" />
+
+          {/* Right-edge anchors (targets for Screen Time, Stress cards) */}
+          <circle data-system-anchor-right={BodySystemId.Neural} cx="182" cy="44" r="1" fill="transparent" />
+          <circle data-system-anchor-right={BodySystemId.Respiratory} cx="194" cy="134" r="1" fill="transparent" />
+          <circle data-system-anchor-right={BodySystemId.Cardio} cx="179" cy="136" r="1" fill="transparent" />
+          <circle data-system-anchor-right={BodySystemId.Digestive} cx="190" cy="194" r="1" fill="transparent" />
+          <circle data-system-anchor-right={BodySystemId.Skeletal} cx="195" cy="240" r="1" fill="transparent" />
+          <circle data-system-anchor-right={BodySystemId.Muscular} cx="200" cy="296" r="1" fill="transparent" />
         </g>
       </svg>
     </div>
