@@ -1,5 +1,12 @@
 import { DailyBiometricLog } from '../data/demoProfile';
-import { DailyTwinEvaluation } from '../engine/systemScoringEngine';
+import {
+  DailyTwinEvaluation,
+  evaluateDailySystems,
+} from '../engine/systemScoringEngine';
+import {
+  buildLocalChatFallback,
+  buildLocalExplanationFallback,
+} from './localPlainExplainer';
 
 export interface TwinActionSuggestion {
   title: string;
@@ -12,10 +19,68 @@ export interface TwinExplanationResult {
   suggestions: TwinActionSuggestion[];
 }
 
+export interface TwinChatReply {
+  answer: string;
+  causes: string[];
+}
+
 export interface TwinChatMessage {
   id: string;
   role: 'user' | 'model';
   text: string;
+  causes?: string[];
+}
+
+export interface TwinHabitSnapshot {
+  sleepHours: number;
+  sleepQuality: string;
+  calories: number;
+  proteinG: number;
+  sugarG: number;
+  hydrationLiters: number;
+  steps: number;
+  workoutMinutes: number;
+  workoutIntensity: string;
+  sittingHours: number;
+  screenHours: number;
+  stressLevel: number;
+  focusHours: number;
+}
+
+export interface TwinCausalLinkSnapshot {
+  cause: string;
+  effect: string;
+  system: string;
+  delta: number;
+}
+
+export interface TwinDayHistorySnapshot {
+  dayLabel: string;
+  dayNumber: number;
+  profileTag: string;
+  isEarlierDay: boolean;
+  scores: Record<string, number>;
+  causalLinks: TwinCausalLinkSnapshot[];
+  habits: TwinHabitSnapshot;
+}
+
+export interface TwinAverageSnapshot {
+  dayCount: number;
+  basis: 'earlier_days' | 'other_week_days';
+  scores: Record<string, number>;
+  habits: {
+    sleepHours: number;
+    calories: number;
+    proteinG: number;
+    sugarG: number;
+    hydrationLiters: number;
+    steps: number;
+    workoutMinutes: number;
+    sittingHours: number;
+    screenHours: number;
+    stressLevel: number;
+    focusHours: number;
+  };
 }
 
 export interface TwinContextPayload {
@@ -24,34 +89,107 @@ export interface TwinContextPayload {
   profileTag: string;
   isSimulated: boolean;
   scores: Record<string, number>;
-  causalLinks: Array<{
-    cause: string;
-    effect: string;
-    system: string;
-    delta: number;
-  }>;
-  habits: {
-    sleepHours: number;
-    sleepQuality: string;
-    calories: number;
-    proteinG: number;
-    sugarG: number;
-    hydrationLiters: number;
-    steps: number;
-    workoutMinutes: number;
-    workoutIntensity: string;
-    sittingHours: number;
-    screenHours: number;
-    stressLevel: number;
-    focusHours: number;
+  causalLinks: TwinCausalLinkSnapshot[];
+  habits: TwinHabitSnapshot;
+  previousDays: TwinDayHistorySnapshot[];
+  previousDaysAverage: TwinAverageSnapshot | null;
+}
+
+function toHabitSnapshot(day: DailyBiometricLog): TwinHabitSnapshot {
+  return {
+    sleepHours: day.sleepHours,
+    sleepQuality: day.sleepQuality,
+    calories: day.meals.calories,
+    proteinG: day.meals.proteinG,
+    sugarG: day.meals.sugarG,
+    hydrationLiters: day.hydrationLiters,
+    steps: day.steps,
+    workoutMinutes: day.workoutMinutes,
+    workoutIntensity: day.workoutIntensity,
+    sittingHours: day.sittingHours,
+    screenHours: day.screenHours,
+    stressLevel: day.stressLevel,
+    focusHours: day.focusHours,
+  };
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function computeAverageSnapshot(
+  snapshots: TwinDayHistorySnapshot[],
+  basis: 'earlier_days' | 'other_week_days'
+): TwinAverageSnapshot | null {
+  if (snapshots.length === 0) {
+    return null;
+  }
+
+  const count = snapshots.length;
+  const scoreKeys = Object.keys(snapshots[0].scores);
+  const avgScores: Record<string, number> = {};
+  for (const key of scoreKeys) {
+    const total = snapshots.reduce((sum, d) => sum + (d.scores[key] ?? 0), 0);
+    avgScores[key] = Math.round(total / count);
+  }
+
+  const avgOf = (getter: (d: TwinDayHistorySnapshot) => number) =>
+    snapshots.reduce((sum, d) => sum + getter(d), 0) / count;
+
+  return {
+    dayCount: count,
+    basis,
+    scores: avgScores,
+    habits: {
+      sleepHours: round1(avgOf((d) => d.habits.sleepHours)),
+      calories: Math.round(avgOf((d) => d.habits.calories)),
+      proteinG: Math.round(avgOf((d) => d.habits.proteinG)),
+      sugarG: Math.round(avgOf((d) => d.habits.sugarG)),
+      hydrationLiters: round1(avgOf((d) => d.habits.hydrationLiters)),
+      steps: Math.round(avgOf((d) => d.habits.steps)),
+      workoutMinutes: Math.round(avgOf((d) => d.habits.workoutMinutes)),
+      sittingHours: round1(avgOf((d) => d.habits.sittingHours)),
+      screenHours: round1(avgOf((d) => d.habits.screenHours)),
+      stressLevel: round1(avgOf((d) => d.habits.stressLevel)),
+      focusHours: round1(avgOf((d) => d.habits.focusHours)),
+    },
   };
 }
 
 export function buildTwinContextPayload(
   day: DailyBiometricLog,
   evaluation: DailyTwinEvaluation,
-  isSimulated: boolean
+  isSimulated: boolean,
+  allDays: DailyBiometricLog[] = [],
+  selectedDayIndex = 0
 ): TwinContextPayload {
+  const otherDaySnapshots: TwinDayHistorySnapshot[] = allDays
+    .slice(0, 7)
+    .map((entry, idx) => ({ entry, idx }))
+    .filter(({ idx }) => idx !== selectedDayIndex)
+    .map(({ entry, idx }) => {
+      const evalForDay = evaluateDailySystems(entry);
+      return {
+        dayLabel: entry.dayLabel,
+        dayNumber: entry.dayNumber,
+        profileTag: entry.profileTag,
+        isEarlierDay: idx < selectedDayIndex,
+        scores: { ...evalForDay.scores },
+        causalLinks: evalForDay.causalLinks.map((link) => ({
+          cause: link.cause,
+          effect: link.effect,
+          system: link.system,
+          delta: link.delta,
+        })),
+        habits: toHabitSnapshot(entry),
+      };
+    });
+
+  const earlierOnly = otherDaySnapshots.filter((item) => item.isEarlierDay);
+  const averageSource = earlierOnly.length > 0 ? earlierOnly : otherDaySnapshots;
+  const averageBasis =
+    earlierOnly.length > 0 ? 'earlier_days' : 'other_week_days';
+
   return {
     dayLabel: day.dayLabel,
     dayNumber: day.dayNumber,
@@ -64,21 +202,9 @@ export function buildTwinContextPayload(
       system: link.system,
       delta: link.delta,
     })),
-    habits: {
-      sleepHours: day.sleepHours,
-      sleepQuality: day.sleepQuality,
-      calories: day.meals.calories,
-      proteinG: day.meals.proteinG,
-      sugarG: day.meals.sugarG,
-      hydrationLiters: day.hydrationLiters,
-      steps: day.steps,
-      workoutMinutes: day.workoutMinutes,
-      workoutIntensity: day.workoutIntensity,
-      sittingHours: day.sittingHours,
-      screenHours: day.screenHours,
-      stressLevel: day.stressLevel,
-      focusHours: day.focusHours,
-    },
+    habits: toHabitSnapshot(day),
+    previousDays: otherDaySnapshots,
+    previousDaysAverage: computeAverageSnapshot(averageSource, averageBasis),
   };
 }
 
@@ -166,26 +292,34 @@ export async function requestTwinExplanation(
   context: TwinContextPayload,
   signal?: AbortSignal
 ): Promise<TwinExplanationResult> {
-  const data = await postTwinApi<Partial<TwinExplanationResult>>(
-    '/api/twin/explain',
-    { context },
-    signal
-  );
-
-  const explanation =
-    typeof data.explanation === 'string' ? data.explanation.trim() : '';
-  const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
-
-  if (!explanation) {
-    throw new Error(
-      'The AI service returned an empty summary. Please try again.'
+  try {
+    const data = await postTwinApi<Partial<TwinExplanationResult>>(
+      '/api/twin/explain',
+      { context },
+      signal
     );
-  }
 
-  return {
-    explanation,
-    suggestions,
-  };
+    const explanation =
+      typeof data.explanation === 'string' ? data.explanation.trim() : '';
+    const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
+
+    if (!explanation) {
+      return buildLocalExplanationFallback(context);
+    }
+
+    return {
+      explanation,
+      suggestions:
+        suggestions.length > 0
+          ? suggestions
+          : buildLocalExplanationFallback(context).suggestions,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    return buildLocalExplanationFallback(context);
+  }
 }
 
 export async function sendTwinChatMessage(
@@ -193,24 +327,53 @@ export async function sendTwinChatMessage(
   history: TwinChatMessage[],
   context: TwinContextPayload,
   signal?: AbortSignal
-): Promise<string> {
-  const data = await postTwinApi<{ reply?: unknown }>(
-    '/api/twin/chat',
-    {
-      message,
-      history: history.map((turn) => ({ role: turn.role, text: turn.text })),
-      context,
-    },
-    signal
-  );
-
-  const reply = typeof data.reply === 'string' ? data.reply.trim() : '';
-  if (!reply) {
-    throw new Error(
-      'The AI service returned an empty reply. Please try asking again.'
+): Promise<TwinChatReply> {
+  try {
+    const data = await postTwinApi<{
+      answer?: unknown;
+      causes?: unknown;
+      reply?: unknown;
+    }>(
+      '/api/twin/chat',
+      {
+        message,
+        history: history.map((turn) => ({ role: turn.role, text: turn.text })),
+        context,
+      },
+      signal
     );
+
+    const answer =
+      typeof data.answer === 'string' && data.answer.trim()
+        ? data.answer.trim()
+        : typeof data.reply === 'string' && data.reply.trim()
+          ? data.reply.trim()
+          : '';
+
+    const causes = Array.isArray(data.causes)
+      ? data.causes
+          .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          .map((item) => item.trim())
+          .slice(0, 4)
+      : [];
+
+    if (!answer) {
+      return buildLocalChatFallback(message, context);
+    }
+
+    return {
+      answer,
+      causes:
+        causes.length > 0
+          ? causes
+          : buildLocalChatFallback(message, context).causes,
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    return buildLocalChatFallback(message, context);
   }
-  return reply;
 }
 
 export interface ParsedVoiceLog {

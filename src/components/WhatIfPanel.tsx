@@ -1,4 +1,5 @@
 import { ArrowRight, Check, RotateCcw } from 'lucide-react';
+import { buildWhatIfPlainSummary } from '../ai/localPlainExplainer';
 import { DailyBiometricLog } from '../data/demoProfile';
 import {
   BODY_SYSTEM_LABELS,
@@ -10,6 +11,7 @@ import { getScoreVisualTone } from './InteractiveBodySvg';
 
 interface WhatIfPanelProps {
   baselineDay: DailyBiometricLog;
+  liveDay: DailyBiometricLog;
   overrides: WhatIfOverrides;
   isActive: boolean;
   baselineScores: SystemScores;
@@ -33,6 +35,7 @@ const SYSTEM_ORDER: BodySystemId[] = [
 
 export function WhatIfPanel({
   baselineDay,
+  liveDay,
   overrides,
   isActive,
   baselineScores,
@@ -44,6 +47,14 @@ export function WhatIfPanel({
   onApplyToDay,
   onSelectSystem,
 }: WhatIfPanelProps) {
+  const plainSummary = buildWhatIfPlainSummary(
+    baselineDay,
+    liveDay,
+    baselineScores,
+    simulatedScores,
+    deltas
+  );
+
   const updateSlider = <K extends keyof WhatIfOverrides>(
     key: K,
     value: WhatIfOverrides[K]
@@ -177,6 +188,13 @@ export function WhatIfPanel({
           formatValue={(v) => String(v)}
           onChange={(v) => updateSlider('stressLevel', v)}
         />
+      </div>
+
+      {/* Plain-Language Friendly What-If Summary */}
+      <div className="border-b border-slate-800 bg-[#070A12] px-5 py-3.5">
+        <p className="max-w-3xl text-xs leading-relaxed text-slate-200 sm:text-sm">
+          {plainSummary}
+        </p>
       </div>
 
       {/* Before / After Score Deltas Per System */}

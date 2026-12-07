@@ -298,6 +298,7 @@ export default function App() {
         <div className={`${mobileTab === 'what-if' ? 'block' : 'hidden'} md:block`}>
           <WhatIfPanel
             baselineDay={baselineDay}
+            liveDay={liveDay}
             overrides={activeOverrides}
             isActive={isWhatIfActive}
             baselineScores={baselineEvaluation.scores}
@@ -314,6 +315,8 @@ export default function App() {
         {/* AI Insights Tab View (mobile) / Always Visible (desktop) */}
         <div className={`${mobileTab === 'ai-insights' ? 'block' : 'hidden'} md:block`}>
           <TwinAdvisorPanel
+            days={liveDays}
+            selectedDayIndex={selectedDayIndex}
             selectedDay={liveDay}
             evaluation={liveEvaluation}
             isWhatIfActive={isWhatIfActive}

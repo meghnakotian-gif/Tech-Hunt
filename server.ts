@@ -11,6 +11,54 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 
+interface TwinDayHistoryPayload {
+  dayLabel: string;
+  dayNumber: number;
+  profileTag: string;
+  isEarlierDay?: boolean;
+  scores: Record<string, number>;
+  causalLinks: Array<{
+    cause: string;
+    effect: string;
+    system: string;
+    delta: number;
+  }>;
+  habits: {
+    sleepHours: number;
+    sleepQuality: string;
+    calories: number;
+    proteinG: number;
+    sugarG: number;
+    hydrationLiters: number;
+    steps: number;
+    workoutMinutes: number;
+    workoutIntensity: string;
+    sittingHours: number;
+    screenHours: number;
+    stressLevel: number;
+    focusHours: number;
+  };
+}
+
+interface TwinAveragePayload {
+  dayCount: number;
+  basis?: string;
+  scores: Record<string, number>;
+  habits: {
+    sleepHours: number;
+    calories: number;
+    proteinG: number;
+    sugarG: number;
+    hydrationLiters: number;
+    steps: number;
+    workoutMinutes: number;
+    sittingHours: number;
+    screenHours: number;
+    stressLevel: number;
+    focusHours: number;
+  };
+}
+
 interface TwinContextPayload {
   dayLabel: string;
   dayNumber: number;
@@ -38,6 +86,8 @@ interface TwinContextPayload {
     stressLevel: number;
     focusHours: number;
   };
+  previousDays?: TwinDayHistoryPayload[];
+  previousDaysAverage?: TwinAveragePayload | null;
 }
 
 interface ChatHistoryTurn {
@@ -73,17 +123,17 @@ function serializeTwinContext(ctx: TwinContextPayload): string {
       ? ctx.causalLinks
           .map(
             (link) =>
-              `- [${link.system}] cause="${link.cause}" -> effect="${link.effect}"`
+              `- [${link.system}] cause="${link.cause}" -> effect="${link.effect}" (impact ${link.delta})`
           )
           .join('\n')
       : '- No non-baseline causal adjustments triggered.';
 
-  return [
-    `Selected Day: Day ${ctx.dayNumber} (${ctx.dayLabel}) — ${ctx.profileTag}${
+  const sections: string[] = [
+    `TODAY — Day ${ctx.dayNumber} (${ctx.dayLabel}) — ${ctx.profileTag}${
       ctx.isSimulated ? ' [What-If Simulation Preview]' : ''
     }`,
     '',
-    'Daily Logged Habits:',
+    'Today Logged Habits:',
     `- Sleep: ${ctx.habits.sleepHours} hours (${ctx.habits.sleepQuality} quality)`,
     `- Nutrition: ${ctx.habits.calories} kcal, ${ctx.habits.proteinG}g protein, ${ctx.habits.sugarG}g sugar`,
     `- Hydration: ${ctx.habits.hydrationLiters} L`,
@@ -91,12 +141,54 @@ function serializeTwinContext(ctx: TwinContextPayload): string {
     `- Sedentary & Screen: ${ctx.habits.sittingHours}h sitting, ${ctx.habits.screenHours}h screen`,
     `- Stress & Focus: stress ${ctx.habits.stressLevel}/10, focus ${ctx.habits.focusHours}h`,
     '',
-    'Engine System Scores (0-100):',
+    'Today Engine System Scores (for internal reasoning only — do NOT print raw numbers like 27/100 or -55 to the user):',
     scoreLines,
     '',
-    'Engine Causal Links:',
+    'Today Engine Causal Links (ordered by impact for internal reasoning only):',
     linkLines,
-  ].join('\n');
+  ];
+
+  if (ctx.previousDaysAverage) {
+    const avg = ctx.previousDaysAverage;
+    const avgScoreLine = Object.entries(avg.scores)
+      .map(([system, score]) => `${system} ${score}`)
+      .join(', ');
+    const avgTitle =
+      avg.basis === 'earlier_days'
+        ? `AVERAGE OF EARLIER DAYS THIS WEEK (${avg.dayCount} days)`
+        : `AVERAGE OF OTHER DAYS THIS WEEK (${avg.dayCount} days)`;
+
+    sections.push(
+      '',
+      `${avgTitle}:`,
+      `- Sleep: ${avg.habits.sleepHours} hours`,
+      `- Nutrition: ${avg.habits.calories} kcal, ${avg.habits.proteinG}g protein, ${avg.habits.sugarG}g sugar`,
+      `- Hydration: ${avg.habits.hydrationLiters} L`,
+      `- Movement: ${avg.habits.steps} steps, ${avg.habits.workoutMinutes} min workout`,
+      `- Sedentary & Screen: ${avg.habits.sittingHours}h sitting, ${avg.habits.screenHours}h screen`,
+      `- Stress & Focus: stress ${avg.habits.stressLevel}/10, focus ${avg.habits.focusHours}h`,
+      `- Average System Scores: ${avgScoreLine}`
+    );
+  }
+
+  if (Array.isArray(ctx.previousDays) && ctx.previousDays.length > 0) {
+    sections.push('', 'OTHER DAYS IN THIS SAME WEEK (up to 7-day window):');
+    for (const prev of ctx.previousDays.slice(0, 6)) {
+      const prevScores = Object.entries(prev.scores)
+        .map(([system, score]) => `${system}:${score}`)
+        .join(', ');
+      const topPrevLinks =
+        prev.causalLinks
+          .slice(0, 3)
+          .map((l) => `${l.cause} (${l.system} ${l.delta})`)
+          .join('; ') || 'balanced baseline';
+      sections.push(
+        `- Day ${prev.dayNumber} (${prev.dayLabel}, ${prev.profileTag}): sleep ${prev.habits.sleepHours}h (${prev.habits.sleepQuality}), ${prev.habits.calories} kcal, ${prev.habits.sugarG}g sugar, ${prev.habits.hydrationLiters}L water, ${prev.habits.steps} steps, ${prev.habits.workoutMinutes}m workout, ${prev.habits.screenHours}h screen, stress ${prev.habits.stressLevel}/10, focus ${prev.habits.focusHours}h | scores [${prevScores}] | links: ${topPrevLinks}`
+      );
+    }
+  }
+
+  return sections.join('\n');
 }
 
 function isValidContext(value: unknown): value is TwinContextPayload {
@@ -229,15 +321,15 @@ async function startServer() {
       const parsed = await withGeminiRetry(async () => {
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
-          contents: `Analyze this BodyVerse Twin snapshot and return a plain-language explanation and exactly 3 actionable suggestions:\n\n${contextText}`,
+          contents: `Explain how today went compared with the earlier days in this week, and give 3 small friendly tips:\n\n${contextText}`,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             systemInstruction:
-              'You are the educational fitness interpreter for BodyVerse Twin by Tech Hunt (Betathon 2026). ' +
-              'Use ONLY the provided engine scores, causal links, and daily habits. ' +
-              'Never invent biometrics, never diagnose medical conditions, and never prescribe clinical treatments. ' +
-              'Write a clear, concise plain-language explanation (2-4 sentences) referencing specific numbers from the data, ' +
-              'followed by exactly 3 practical, non-medical lifestyle suggestions targeting the biggest negative causal links or lowest scores.',
+              'You are a friendly health explainer for a general user. Answer ONLY from the data provided. ' +
+              'Use very simple words, as if talking to a friend. Write 3 to 4 short sentences, each under 15 words. ' +
+              'Do not show raw numbers like -55 or 27/100; say things like "a lot less", "much lower" or "about 2 hours". ' +
+              'No medical jargon, no diagnosis. Compare today with the earlier days, for example "You usually sleep 7 hours, but today only 2." ' +
+              'End with one small tip. For the 3 suggestions, keep every title and action super short, friendly, and simple with no jargon or raw score numbers.',
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -245,17 +337,17 @@ async function startServer() {
                 explanation: {
                   type: Type.STRING,
                   description:
-                    'Plain-language 2-4 sentence explanation grounded strictly in the provided scores and causal links.',
+                    '3 to 4 short simple sentences (each under 15 words) comparing today with earlier days and ending with one small tip.',
                 },
                 suggestions: {
                   type: Type.ARRAY,
-                  description: 'Exactly 3 actionable, educational fitness lifestyle suggestions.',
+                  description: 'Exactly 3 short, friendly, simple lifestyle tips.',
                   items: {
                     type: Type.OBJECT,
                     properties: {
                       title: {
                         type: Type.STRING,
-                        description: 'Short imperative title (3-6 words).',
+                        description: 'Very simple short title (3-5 words).',
                       },
                       targetSystem: {
                         type: Type.STRING,
@@ -265,7 +357,7 @@ async function startServer() {
                       action: {
                         type: Type.STRING,
                         description:
-                          'One concise, concrete, non-medical lifestyle action tied directly to the day data.',
+                          'One very short plain-language tip under 15 words.',
                       },
                     },
                     required: ['title', 'targetSystem', 'action'],
@@ -357,31 +449,79 @@ async function startServer() {
         },
       ];
 
-      const reply = await withGeminiRetry(async () => {
+      const parsedChat = await withGeminiRetry(async () => {
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
           contents,
           config: {
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             systemInstruction:
-              'You are the grounded Q&A assistant for BodyVerse Twin by Tech Hunt (Betathon 2026 Fitness Track). ' +
-              'You MUST answer strictly and exclusively from the twin data below. ' +
-              'Cite the exact numbers, scores, and causal links present in the data. ' +
-              'If a question asks about information not in this data (such as medical diagnoses, blood tests, medications, injuries, or unlogged habits), ' +
-              'clearly say that the current day’s BodyVerse Twin data does not include that information and stick only to what is logged. ' +
-              'Keep answers plain-language, direct, and concise (2-5 sentences). Never give clinical medical advice.\n\n' +
-              `CURRENT DAY ENGINE DATA:\n${contextText}`,
+              'You are a friendly health explainer for a general user. Answer ONLY from the data provided. ' +
+              'Use very simple words, as if talking to a friend. Write 3 to 4 short sentences, each under 15 words. ' +
+              'Do not show raw numbers like -55 or 27/100; say things like "a lot less", "much lower" or "about 2 hours". ' +
+              'No medical jargon, no diagnosis. Compare today with the earlier days, for example "You usually sleep 7 hours, but today only 2." ' +
+              'End with one small tip. If the data does not explain the question, say so honestly.\n\n' +
+              'Return JSON with two fields: "answer" (the 3-4 short simple sentences) and "causes" (array of 2 to 3 short plain-language cause lines ordered from biggest to smallest impact, e.g. "You slept only 2 hours (usually 7)"). Never include raw score deltas like -55 or 27/100 in either field.\n\n' +
+              `WEEKLY & TODAY ENGINE DATA:\n${contextText}`,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                answer: {
+                  type: Type.STRING,
+                  description:
+                    'Short simple paragraph of 3 to 4 short sentences, each under 15 words, comparing today with earlier days and ending with one small tip.',
+                },
+                causes: {
+                  type: Type.ARRAY,
+                  description:
+                    'Short plain-language causes ordered from biggest to smallest impact (e.g., "You slept only 2 hours (usually 7)").',
+                  items: {
+                    type: Type.STRING,
+                  },
+                },
+              },
+              required: ['answer', 'causes'],
+            },
           },
         });
 
-        const text = (response.text ?? '').trim();
-        if (!text) {
+        const rawText = (response.text ?? '')
+          .trim()
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
+
+        if (!rawText) {
           throw new Error('Empty reply received from Gemini.');
         }
-        return text;
+
+        const parsed = JSON.parse(rawText) as {
+          answer?: unknown;
+          causes?: unknown;
+        };
+
+        const answer =
+          typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
+        const causes = Array.isArray(parsed.causes)
+          ? parsed.causes
+              .filter(
+                (item): item is string =>
+                  typeof item === 'string' && item.trim().length > 0
+              )
+              .map((item) => item.trim())
+              .slice(0, 4)
+          : [];
+
+        if (!answer) {
+          throw new Error('Empty reply received from Gemini.');
+        }
+
+        return { answer, causes };
       });
 
-      res.type('application/json').json({ reply });
+      res.type('application/json').json(parsedChat);
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).type('application/json').json({
