@@ -108,7 +108,7 @@ export function DailyInputPanel({
         <div
           role="tablist"
           aria-label="Select day of 7-day profile"
-          className="grid grid-cols-7 gap-1.5"
+          className="flex gap-1.5 overflow-x-auto pb-0.5 sm:grid sm:grid-cols-7 sm:overflow-visible sm:pb-0"
         >
           {days.map((day, index) => {
             const isSelected = index === selectedDayIndex;
@@ -119,7 +119,7 @@ export function DailyInputPanel({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => onSelectDay(index)}
-                className={`flex min-h-[48px] flex-col items-center justify-center rounded-md px-2 py-2 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                className={`flex min-h-[48px] min-w-[56px] shrink-0 flex-col items-center justify-center rounded-md px-2 py-2 text-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:min-w-0 cursor-pointer ${
                   isSelected
                     ? 'bg-cyan-500/15 text-slate-100 ring-1 ring-inset ring-cyan-400/60'
                     : 'bg-[#07090E] text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'

@@ -187,7 +187,22 @@ export default function App() {
         onToggleScan={handleToggleScan}
       />
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-6 px-4 py-5 sm:gap-7 sm:px-6 sm:py-6 lg:px-8">
+        {/* Clear First-Screen One-Sentence Intro */}
+        <section
+          aria-label="Application overview"
+          className="flex flex-col gap-1.5 border-b border-slate-800/80 pb-5 sm:flex-row sm:items-end sm:justify-between sm:gap-6"
+        >
+          <p className="max-w-3xl text-sm leading-relaxed text-slate-300 sm:text-base">
+            BodyVerse Twin translates your daily sleep, nutrition, movement, screen time, and stress into a live interactive digital twin showing how everyday habits drive six physiological systems.
+          </p>
+          <div className="flex items-center gap-2 text-xs text-slate-500 whitespace-nowrap shrink-0">
+            <span>Betathon 2026</span>
+            <span aria-hidden="true">·</span>
+            <span>Fitness Track</span>
+          </div>
+        </section>
+
         <div className="flex flex-col gap-6 lg:flex-row lg:items-stretch">
           <CalibrationSidebar
             scores={liveEvaluation.scores}

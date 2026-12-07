@@ -7,6 +7,7 @@ import {
 
 export interface ScoreVisualTone {
   label: 'Optimal' | 'Moderate' | 'Strained';
+  isStrained: boolean;
   stroke: string;
   fill: string;
   textClass: string;
@@ -17,6 +18,7 @@ export function getScoreVisualTone(score: number): ScoreVisualTone {
   if (score >= 75) {
     return {
       label: 'Optimal',
+      isStrained: false,
       stroke: '#10B981',
       fill: 'rgba(16, 185, 129, 0.22)',
       textClass: 'text-emerald-400',
@@ -26,6 +28,7 @@ export function getScoreVisualTone(score: number): ScoreVisualTone {
   if (score >= 55) {
     return {
       label: 'Moderate',
+      isStrained: false,
       stroke: '#F59E0B',
       fill: 'rgba(245, 158, 11, 0.22)',
       textClass: 'text-amber-400',
@@ -34,9 +37,10 @@ export function getScoreVisualTone(score: number): ScoreVisualTone {
   }
   return {
     label: 'Strained',
-    stroke: '#F43F5E',
-    fill: 'rgba(244, 63, 94, 0.24)',
-    textClass: 'text-rose-400',
+    isStrained: true,
+    stroke: '#FB3765',
+    fill: 'rgba(251, 55, 101, 0.34)',
+    textClass: 'text-rose-400 drop-shadow-[0_0_8px_rgba(251,55,101,0.45)]',
     dotClass: 'bg-rose-400',
   };
 }
@@ -102,19 +106,41 @@ export function InteractiveBodySvg({
   const digestiveTone = getScoreVisualTone(scores.digestive);
   const neuralTone = getScoreVisualTone(scores.neural);
 
+  const getLayerFilter = (system: BodySystemId, tone: ScoreVisualTone): string | undefined => {
+    if (tone.isStrained) {
+      return 'url(#system-strained-glow)';
+    }
+    if (isHighlighted(system)) {
+      return 'url(#system-soft-glow)';
+    }
+    return undefined;
+  };
+
+  const getPulseClass = (tone: ScoreVisualTone): string =>
+    tone.isStrained ? 'system-layer-strained-pulse' : 'system-layer-pulse';
+
   return (
     <svg
       key={dayKey}
       viewBox="0 0 300 480"
-      className="body-day-redraw h-[380px] w-auto select-none sm:h-[430px]"
+      className="body-day-redraw h-[340px] w-auto select-none sm:h-[420px]"
       role="img"
       aria-label="Interactive human body digital twin with six clickable physiological system layers"
     >
       <defs>
-        <filter id="system-soft-glow" x="-25%" y="-25%" width="150%" height="150%">
-          <feGaussianBlur stdDeviation="3" result="blur" />
+        <filter id="system-soft-glow" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="3.2" result="blur" />
           <feMerge>
             <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id="system-strained-glow" x="-45%" y="-45%" width="190%" height="190%">
+          <feGaussianBlur stdDeviation="3.5" result="innerBlur" />
+          <feGaussianBlur stdDeviation="8.5" result="outerBlur" />
+          <feMerge>
+            <feMergeNode in="outerBlur" />
+            <feMergeNode in="innerBlur" />
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
@@ -182,9 +208,9 @@ export function InteractiveBodySvg({
         className="cursor-pointer transition-opacity duration-200 focus:outline-none"
       >
         <g
-          className="system-layer-pulse"
+          className={getPulseClass(skeletalTone)}
           style={{ animationDelay: '0s' }}
-          filter={isHighlighted(BodySystemId.Skeletal) ? 'url(#system-soft-glow)' : undefined}
+          filter={getLayerFilter(BodySystemId.Skeletal, skeletalTone)}
         >
           {/* Spine vertebrae column */}
           <line
@@ -271,9 +297,9 @@ export function InteractiveBodySvg({
         className="cursor-pointer transition-opacity duration-200 focus:outline-none"
       >
         <g
-          className="system-layer-pulse"
+          className={getPulseClass(muscularTone)}
           style={{ animationDelay: '0.45s' }}
-          filter={isHighlighted(BodySystemId.Muscular) ? 'url(#system-soft-glow)' : undefined}
+          filter={getLayerFilter(BodySystemId.Muscular, muscularTone)}
         >
           {/* Deltoids & upper arms */}
           <path
@@ -374,9 +400,9 @@ export function InteractiveBodySvg({
         className="cursor-pointer transition-opacity duration-200 focus:outline-none"
       >
         <g
-          className="system-layer-pulse"
+          className={getPulseClass(respiratoryTone)}
           style={{ animationDelay: '0.9s' }}
-          filter={isHighlighted(BodySystemId.Respiratory) ? 'url(#system-soft-glow)' : undefined}
+          filter={getLayerFilter(BodySystemId.Respiratory, respiratoryTone)}
         >
           {/* Trachea */}
           <line
@@ -434,9 +460,9 @@ export function InteractiveBodySvg({
         className="cursor-pointer transition-opacity duration-200 focus:outline-none"
       >
         <g
-          className="system-layer-pulse"
+          className={getPulseClass(cardioTone)}
           style={{ animationDelay: '1.35s' }}
-          filter={isHighlighted(BodySystemId.Cardio) ? 'url(#system-soft-glow)' : undefined}
+          filter={getLayerFilter(BodySystemId.Cardio, cardioTone)}
         >
           {/* Anatomical heart silhouette */}
           <path
@@ -506,9 +532,9 @@ export function InteractiveBodySvg({
         className="cursor-pointer transition-opacity duration-200 focus:outline-none"
       >
         <g
-          className="system-layer-pulse"
+          className={getPulseClass(digestiveTone)}
           style={{ animationDelay: '1.8s' }}
-          filter={isHighlighted(BodySystemId.Digestive) ? 'url(#system-soft-glow)' : undefined}
+          filter={getLayerFilter(BodySystemId.Digestive, digestiveTone)}
         >
           {/* Stomach J-curve */}
           <path
@@ -554,9 +580,9 @@ export function InteractiveBodySvg({
         className="cursor-pointer transition-opacity duration-200 focus:outline-none"
       >
         <g
-          className="system-layer-pulse"
+          className={getPulseClass(neuralTone)}
           style={{ animationDelay: '2.25s' }}
-          filter={isHighlighted(BodySystemId.Neural) ? 'url(#system-soft-glow)' : undefined}
+          filter={getLayerFilter(BodySystemId.Neural, neuralTone)}
         >
           {/* Cranial brain silhouette */}
           <path

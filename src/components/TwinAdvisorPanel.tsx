@@ -208,10 +208,37 @@ export function TwinAdvisorPanel({
             </div>
           )}
 
-          {isExplaining && !explanationResult && (
-            <div className="mt-6 flex items-center gap-3 text-sm text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-cyan-400" aria-hidden="true" />
-              <span>Interpreting system scores and causal links...</span>
+          {isExplaining && (
+            <div
+              aria-busy="true"
+              aria-live="polite"
+              className="mt-4 flex flex-col gap-5"
+            >
+              <div className="flex items-center gap-2.5 text-xs text-cyan-300">
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                <span>Interpreting today&apos;s scores and causal links with Gemini...</span>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <div className="h-3.5 w-full animate-pulse rounded bg-slate-800/90" />
+                <div className="h-3.5 w-11/12 animate-pulse rounded bg-slate-800/80" />
+                <div className="h-3.5 w-4/5 animate-pulse rounded bg-slate-800/70" />
+              </div>
+
+              <div className="border-t border-slate-800 pt-4">
+                <div className="mb-3 h-3 w-36 animate-pulse rounded bg-slate-800/80" />
+                <div className="flex flex-col gap-3.5">
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx} className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="h-3.5 w-44 animate-pulse rounded bg-slate-800/90" />
+                        <div className="h-3 w-16 animate-pulse rounded bg-slate-800/70" />
+                      </div>
+                      <div className="h-3 w-full animate-pulse rounded bg-slate-800/60" />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -227,8 +254,8 @@ export function TwinAdvisorPanel({
             </div>
           )}
 
-          {explanationResult && (
-            <div className="mt-4 flex flex-col gap-5">
+          {!isExplaining && explanationResult && (
+            <div className="fade-in-subtle mt-4 flex flex-col gap-5">
               <p className="max-w-prose text-sm leading-relaxed text-slate-200">
                 {explanationResult.explanation}
               </p>
@@ -333,9 +360,21 @@ export function TwinAdvisorPanel({
             )}
 
             {isSending && (
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" aria-hidden="true" />
-                <span>Checking today&apos;s twin data...</span>
+              <div
+                aria-busy="true"
+                className="fade-in-subtle flex flex-col items-start"
+              >
+                <span className="mb-1 font-mono text-[10px] text-slate-500">
+                  BodyVerse Twin
+                </span>
+                <div className="flex w-4/5 max-w-[320px] flex-col gap-2 rounded-md bg-[#0F1522] px-3.5 py-3 ring-1 ring-inset ring-slate-800">
+                  <div className="flex items-center gap-2 text-xs text-cyan-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                    <span>Reading today&apos;s scores and causal links...</span>
+                  </div>
+                  <div className="h-2.5 w-full animate-pulse rounded bg-slate-800/80" />
+                  <div className="h-2.5 w-3/4 animate-pulse rounded bg-slate-800/60" />
+                </div>
               </div>
             )}
           </div>

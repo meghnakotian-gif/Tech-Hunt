@@ -8,10 +8,10 @@ interface HeaderProps {
 export function Header({ isScanning, onToggleScan }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#07090E]/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-4 sm:h-16 sm:gap-8 sm:px-6 lg:px-8">
         <a
           href="#scanner"
-          className="font-display text-lg font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0 transition-colors hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          className="font-display max-w-[205px] truncate text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0 transition-colors hover:text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm sm:max-w-none sm:text-lg"
         >
           BodyVerse Twin by Tech Hunt
         </a>

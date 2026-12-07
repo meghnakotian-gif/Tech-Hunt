@@ -93,13 +93,13 @@ export function SystemDetailDrawer({
     >
       {/* Subtle click-outside backdrop keeping highlighted causal lines visible */}
       <div
-        className="fixed inset-0 bg-black/30 transition-opacity"
+        className="fade-in-subtle fixed inset-0 bg-black/35"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Right Side Panel */}
-      <aside className="relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-slate-800 bg-[#0B0F19] shadow-2xl">
+      <aside className="drawer-slide-in relative z-10 flex h-full w-full max-w-[440px] flex-col border-l border-slate-800 bg-[#0B0F19] shadow-2xl">
         {/* Drawer Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
           <div className="min-w-0">

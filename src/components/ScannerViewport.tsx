@@ -359,7 +359,7 @@ export function ScannerViewport({
         <div
           role="tablist"
           aria-label="Quick day selector"
-          className="flex items-center gap-1 rounded-md bg-[#07090E] p-1"
+          className="flex max-w-full items-center gap-1 overflow-x-auto rounded-md bg-[#07090E] p-1"
         >
           {days.map((day, index) => {
             const active = index === selectedDayIndex;
@@ -370,7 +370,7 @@ export function ScannerViewport({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelectDay(index)}
-                className={`min-h-[32px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+                className={`min-h-[34px] rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
                   active
                     ? 'bg-slate-800 text-cyan-300'
                     : 'text-slate-400 hover:text-slate-200'
@@ -571,14 +571,14 @@ export function ScannerViewport({
         </div>
 
         {/* 3-Column Causal Network Stage: [Left Lifestyle Cards] — [Body SVG] — [Right Lifestyle Cards] */}
-        <div className="relative z-20 my-auto grid grid-cols-1 items-center gap-5 md:grid-cols-[188px_minmax(220px,1fr)_188px] xl:grid-cols-[206px_minmax(250px,1fr)_206px]">
+        <div className="relative z-20 my-auto grid grid-cols-1 items-center gap-4 md:grid-cols-[188px_minmax(220px,1fr)_188px] md:gap-5 xl:grid-cols-[206px_minmax(250px,1fr)_206px]">
           {/* Left Lifestyle Input Cards: Sleep, Food, Movement */}
-          <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 md:flex md:flex-col md:gap-4">
             {leftCards.map((card) => renderLifestyleCard(card))}
           </div>
 
-          {/* Center Interactive 6-System Human Body SVG */}
-          <div className="flex flex-col items-center justify-center">
+          {/* Center Interactive 6-System Human Body SVG (shown first on mobile) */}
+          <div className="order-first flex flex-col items-center justify-center py-2 md:order-none md:py-0">
             <InteractiveBodySvg
               dayKey={redrawKey}
               scores={scores}
@@ -591,7 +591,7 @@ export function ScannerViewport({
           </div>
 
           {/* Right Lifestyle Input Cards: Screen Time, Stress */}
-          <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-2.5 md:flex md:flex-col md:gap-4">
             {rightCards.map((card) => renderLifestyleCard(card))}
           </div>
         </div>
