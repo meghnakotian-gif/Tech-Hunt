@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { memo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   BODY_SYSTEM_LABELS,
   BodySystemId,
@@ -134,8 +134,62 @@ const ZONE_CALLOUTS: Record<BodySystemId, ZoneCalloutSpec> = {
   },
 };
 
-export function InteractiveBodySvg({
-  dayKey,
+interface OrganGlowLayerProps {
+  opacity: number;
+  haloOpacity: number;
+  isEmphasized: boolean;
+  isStrained: boolean;
+  animationDelay: string;
+  shapes: ReactNode;
+}
+
+/**
+ * Renders a static-blurred organ glow whose focus boost and ~3s pulse are driven
+ * purely by GPU-composited CSS transform and opacity (never swapping SVG filters).
+ */
+function OrganGlowLayer({
+  opacity,
+  haloOpacity,
+  isEmphasized,
+  isStrained,
+  animationDelay,
+  shapes,
+}: OrganGlowLayerProps) {
+  return (
+    <g
+      className="system-glow-layer"
+      style={{
+        opacity,
+        mixBlendMode: 'screen',
+        transform: isEmphasized ? 'scale(1.02)' : 'scale(1)',
+        transformBox: 'fill-box',
+        transformOrigin: 'center',
+      }}
+    >
+      {/* Wider static halo boosted purely by CSS opacity on selection or strained state */}
+      <g
+        className="system-glow-layer"
+        style={{ opacity: haloOpacity }}
+        filter="url(#zone-glow-halo)"
+      >
+        {shapes}
+      </g>
+
+      {/* Core soft blurred organ shape with calm ~3s transform/opacity pulse */}
+      <g
+        className={
+          isStrained ? 'system-layer-strained-pulse' : 'system-layer-pulse'
+        }
+        style={{ animationDelay }}
+        filter="url(#zone-glow-core)"
+      >
+        {shapes}
+      </g>
+    </g>
+  );
+}
+
+export const InteractiveBodySvg = memo(function InteractiveBodySvg({
   scores,
   selectedSystem,
   hoveredSystem,
@@ -182,19 +236,13 @@ export function InteractiveBodySvg({
     return tone.ambientOpacity;
   };
 
-  const getGlowFilter = (system: BodySystemId, tone: ScoreVisualTone): string => {
+  const getHaloOpacity = (system: BodySystemId, tone: ScoreVisualTone): number => {
+    const emphasized = isEmphasized(system);
     if (tone.isStrained) {
-      return isEmphasized(system)
-        ? 'url(#zone-glow-strained-active)'
-        : 'url(#zone-glow-strained)';
+      return emphasized ? 0.82 : 0.48;
     }
-    return isEmphasized(system)
-      ? 'url(#zone-glow-active)'
-      : 'url(#zone-glow-ambient)';
+    return emphasized ? 0.56 : 0;
   };
-
-  const getPulseClass = (tone: ScoreVisualTone): string =>
-    tone.isStrained ? 'system-layer-strained-pulse' : 'system-layer-pulse';
 
   const skeletalTone = getScoreVisualTone(scores.skeletal);
   const muscularTone = getScoreVisualTone(scores.muscular);
@@ -207,11 +255,8 @@ export function InteractiveBodySvg({
     selectedSystem !== 'all' ? selectedSystem : hoveredSystem;
 
   return (
-    <div
-      key={dayKey}
-      className="body-day-redraw relative aspect-[2/3] h-[360px] select-none sm:h-[440px]"
-    >
-      {/* Translucent Holographic Anatomical Base Image kept crisp & visible underneath */}
+    <div className="relative aspect-[2/3] h-[360px] shrink-0 select-none sm:h-[440px]">
+      {/* Translucent Holographic Anatomical Base Image kept permanently mounted & crisp underneath */}
       {!imgFailed && (
         <img
           src={HOLOGRAPHIC_BODY_SRC}
@@ -230,40 +275,14 @@ export function InteractiveBodySvg({
         aria-label="Interactive human body digital twin with six clickable physiological system zones"
       >
         <defs>
-          {/* Ambient soft organ blur */}
-          <filter id="zone-glow-ambient" x="-45%" y="-45%" width="190%" height="190%">
+          {/* Static core organ blur (never swapped during interaction) */}
+          <filter id="zone-glow-core" x="-45%" y="-45%" width="190%" height="190%">
             <feGaussianBlur stdDeviation="8" />
           </filter>
 
-          {/* Brighter focused glow when selected or hovered */}
-          <filter id="zone-glow-active" x="-55%" y="-55%" width="210%" height="210%">
-            <feGaussianBlur stdDeviation="5" result="core" />
-            <feGaussianBlur stdDeviation="12" result="halo" />
-            <feMerge>
-              <feMergeNode in="halo" />
-              <feMergeNode in="core" />
-            </feMerge>
-          </filter>
-
-          {/* Stronger dual-pass crimson glow for red strained systems */}
-          <filter id="zone-glow-strained" x="-55%" y="-55%" width="210%" height="210%">
-            <feGaussianBlur stdDeviation="6" result="core" />
-            <feGaussianBlur stdDeviation="13" result="halo" />
-            <feMerge>
-              <feMergeNode in="halo" />
-              <feMergeNode in="core" />
-            </feMerge>
-          </filter>
-
-          {/* Brightest strained glow when selected */}
-          <filter id="zone-glow-strained-active" x="-65%" y="-65%" width="230%" height="230%">
-            <feGaussianBlur stdDeviation="5" result="core" />
-            <feGaussianBlur stdDeviation="15" result="halo" />
-            <feMerge>
-              <feMergeNode in="halo" />
-              <feMergeNode in="halo" />
-              <feMergeNode in="core" />
-            </feMerge>
+          {/* Static outer halo blur modulated purely by CSS opacity */}
+          <filter id="zone-glow-halo" x="-60%" y="-60%" width="220%" height="220%">
+            <feGaussianBlur stdDeviation="14" />
           </filter>
         </defs>
 
@@ -293,43 +312,41 @@ export function InteractiveBodySvg({
           onMouseLeave={() => onHoverSystem(null)}
           className="cursor-pointer focus:outline-none"
         >
-          {/* Soft blurred spine + pelvis organ glow */}
-          <g
-            style={{
-              opacity: getZoneOpacity(BodySystemId.Skeletal, skeletalTone),
-              mixBlendMode: 'screen',
-              transition: 'opacity 200ms ease-out',
-            }}
-          >
-            <g
-              className={getPulseClass(skeletalTone)}
-              style={{ animationDelay: '0s' }}
-              filter={getGlowFilter(BodySystemId.Skeletal, skeletalTone)}
-            >
-              {/* Spinal column glow */}
-              <rect
-                x="153"
-                y="84"
-                width="14"
-                height="156"
-                rx="7"
-                fill={skeletalTone.glowColor}
-              />
-              {/* Pelvic arch glow */}
-              <path
-                d="M124 226 C130 248 145 258 160 258 C175 258 190 248 196 226 L184 218 L160 230 L136 218 Z"
-                fill={skeletalTone.glowColor}
-              />
-            </g>
-          </g>
+          <OrganGlowLayer
+            opacity={getZoneOpacity(BodySystemId.Skeletal, skeletalTone)}
+            haloOpacity={getHaloOpacity(BodySystemId.Skeletal, skeletalTone)}
+            isEmphasized={isEmphasized(BodySystemId.Skeletal)}
+            isStrained={skeletalTone.isStrained}
+            animationDelay="0s"
+            shapes={
+              <>
+                <rect
+                  x="153"
+                  y="84"
+                  width="14"
+                  height="156"
+                  rx="7"
+                  fill={skeletalTone.glowColor}
+                />
+                <path
+                  d="M124 226 C130 248 145 258 160 258 C175 258 190 248 196 226 L184 218 L160 230 L136 218 Z"
+                  fill={skeletalTone.glowColor}
+                />
+              </>
+            }
+          />
 
           {/* Thin crisp outline when selected or hovered */}
-          {isEmphasized(BodySystemId.Skeletal) && (
-            <g fill="none" stroke={skeletalTone.outlineStroke} strokeWidth="1.25" strokeOpacity="0.95">
-              <rect x="154" y="84" width="12" height="148" rx="6" strokeDasharray="4 3" />
-              <path d="M124 226 C130 248 145 258 160 258 C175 258 190 248 196 226 L184 218 L160 230 L136 218 Z" />
-            </g>
-          )}
+          <g
+            fill="none"
+            stroke={skeletalTone.outlineStroke}
+            strokeWidth="1.25"
+            className="system-glow-layer pointer-events-none"
+            style={{ opacity: isEmphasized(BodySystemId.Skeletal) ? 0.95 : 0 }}
+          >
+            <rect x="154" y="84" width="12" height="148" rx="6" strokeDasharray="4 3" />
+            <path d="M124 226 C130 248 145 258 160 258 C175 258 190 248 196 226 L184 218 L160 230 L136 218 Z" />
+          </g>
 
           {/* Clickable hit target */}
           <path d="M150 82 L170 82 L170 220 L198 220 L198 262 L122 262 L122 220 L150 220 Z" fill="transparent" />
@@ -350,47 +367,43 @@ export function InteractiveBodySvg({
           onMouseLeave={() => onHoverSystem(null)}
           className="cursor-pointer focus:outline-none"
         >
-          {/* Soft blurred limb & shoulder muscle glows */}
-          <g
-            style={{
-              opacity: getZoneOpacity(BodySystemId.Muscular, muscularTone),
-              mixBlendMode: 'screen',
-              transition: 'opacity 200ms ease-out',
-            }}
-          >
-            <g
-              className={getPulseClass(muscularTone)}
-              style={{ animationDelay: '0.45s' }}
-              filter={getGlowFilter(BodySystemId.Muscular, muscularTone)}
-            >
-              {/* Left & right deltoids */}
-              <ellipse cx="110" cy="122" rx="12" ry="18" transform="rotate(14 110 122)" fill={muscularTone.glowColor} />
-              <ellipse cx="210" cy="122" rx="12" ry="18" transform="rotate(-14 210 122)" fill={muscularTone.glowColor} />
-              {/* Left & right upper arms */}
-              <ellipse cx="96" cy="176" rx="9" ry="25" transform="rotate(17 96 176)" fill={muscularTone.glowColor} />
-              <ellipse cx="224" cy="176" rx="9" ry="25" transform="rotate(-17 224 176)" fill={muscularTone.glowColor} />
-              {/* Left & right quadriceps */}
-              <ellipse cx="134" cy="296" rx="15" ry="38" fill={muscularTone.glowColor} />
-              <ellipse cx="186" cy="296" rx="15" ry="38" fill={muscularTone.glowColor} />
-              {/* Left & right calves */}
-              <ellipse cx="134" cy="390" rx="11" ry="28" fill={muscularTone.glowColor} />
-              <ellipse cx="186" cy="390" rx="11" ry="28" fill={muscularTone.glowColor} />
-            </g>
-          </g>
+          <OrganGlowLayer
+            opacity={getZoneOpacity(BodySystemId.Muscular, muscularTone)}
+            haloOpacity={getHaloOpacity(BodySystemId.Muscular, muscularTone)}
+            isEmphasized={isEmphasized(BodySystemId.Muscular)}
+            isStrained={muscularTone.isStrained}
+            animationDelay="0.5s"
+            shapes={
+              <>
+                <ellipse cx="110" cy="122" rx="12" ry="18" transform="rotate(14 110 122)" fill={muscularTone.glowColor} />
+                <ellipse cx="210" cy="122" rx="12" ry="18" transform="rotate(-14 210 122)" fill={muscularTone.glowColor} />
+                <ellipse cx="96" cy="176" rx="9" ry="25" transform="rotate(17 96 176)" fill={muscularTone.glowColor} />
+                <ellipse cx="224" cy="176" rx="9" ry="25" transform="rotate(-17 224 176)" fill={muscularTone.glowColor} />
+                <ellipse cx="134" cy="296" rx="15" ry="38" fill={muscularTone.glowColor} />
+                <ellipse cx="186" cy="296" rx="15" ry="38" fill={muscularTone.glowColor} />
+                <ellipse cx="134" cy="390" rx="11" ry="28" fill={muscularTone.glowColor} />
+                <ellipse cx="186" cy="390" rx="11" ry="28" fill={muscularTone.glowColor} />
+              </>
+            }
+          />
 
           {/* Thin crisp outline when selected or hovered */}
-          {isEmphasized(BodySystemId.Muscular) && (
-            <g fill="none" stroke={muscularTone.outlineStroke} strokeWidth="1.2" strokeOpacity="0.92">
-              <ellipse cx="110" cy="122" rx="11" ry="17" transform="rotate(14 110 122)" />
-              <ellipse cx="210" cy="122" rx="11" ry="17" transform="rotate(-14 210 122)" />
-              <ellipse cx="96" cy="176" rx="8.5" ry="24" transform="rotate(17 96 176)" />
-              <ellipse cx="224" cy="176" rx="8.5" ry="24" transform="rotate(-17 224 176)" />
-              <ellipse cx="134" cy="296" rx="15" ry="37" />
-              <ellipse cx="186" cy="296" rx="15" ry="37" />
-              <ellipse cx="134" cy="390" rx="10" ry="27" />
-              <ellipse cx="186" cy="390" rx="10" ry="27" />
-            </g>
-          )}
+          <g
+            fill="none"
+            stroke={muscularTone.outlineStroke}
+            strokeWidth="1.2"
+            className="system-glow-layer pointer-events-none"
+            style={{ opacity: isEmphasized(BodySystemId.Muscular) ? 0.92 : 0 }}
+          >
+            <ellipse cx="110" cy="122" rx="11" ry="17" transform="rotate(14 110 122)" />
+            <ellipse cx="210" cy="122" rx="11" ry="17" transform="rotate(-14 210 122)" />
+            <ellipse cx="96" cy="176" rx="8.5" ry="24" transform="rotate(17 96 176)" />
+            <ellipse cx="224" cy="176" rx="8.5" ry="24" transform="rotate(-17 224 176)" />
+            <ellipse cx="134" cy="296" rx="15" ry="37" />
+            <ellipse cx="186" cy="296" rx="15" ry="37" />
+            <ellipse cx="134" cy="390" rx="10" ry="27" />
+            <ellipse cx="186" cy="390" rx="10" ry="27" />
+          </g>
 
           {/* Clickable hit targets on limbs & thighs */}
           <g fill="transparent">
@@ -416,37 +429,37 @@ export function InteractiveBodySvg({
           onMouseLeave={() => onHoverSystem(null)}
           className="cursor-pointer focus:outline-none"
         >
-          {/* Soft blurred bilateral lung glows */}
-          <g
-            style={{
-              opacity: getZoneOpacity(BodySystemId.Respiratory, respiratoryTone),
-              mixBlendMode: 'screen',
-              transition: 'opacity 200ms ease-out',
-            }}
-          >
-            <g
-              className={getPulseClass(respiratoryTone)}
-              style={{ animationDelay: '0.9s' }}
-              filter={getGlowFilter(BodySystemId.Respiratory, respiratoryTone)}
-            >
-              <path
-                d="M154 104 C136 105 125 122 126 142 C127 156 136 164 149 159 C155 156 156 146 156 134 Z"
-                fill={respiratoryTone.glowColor}
-              />
-              <path
-                d="M166 104 C184 105 195 122 194 142 C193 156 184 164 171 159 C165 156 164 146 164 134 Z"
-                fill={respiratoryTone.glowColor}
-              />
-            </g>
-          </g>
+          <OrganGlowLayer
+            opacity={getZoneOpacity(BodySystemId.Respiratory, respiratoryTone)}
+            haloOpacity={getHaloOpacity(BodySystemId.Respiratory, respiratoryTone)}
+            isEmphasized={isEmphasized(BodySystemId.Respiratory)}
+            isStrained={respiratoryTone.isStrained}
+            animationDelay="1.0s"
+            shapes={
+              <>
+                <path
+                  d="M154 104 C136 105 125 122 126 142 C127 156 136 164 149 159 C155 156 156 146 156 134 Z"
+                  fill={respiratoryTone.glowColor}
+                />
+                <path
+                  d="M166 104 C184 105 195 122 194 142 C193 156 184 164 171 159 C165 156 164 146 164 134 Z"
+                  fill={respiratoryTone.glowColor}
+                />
+              </>
+            }
+          />
 
           {/* Thin crisp lung outline when selected or hovered */}
-          {isEmphasized(BodySystemId.Respiratory) && (
-            <g fill="none" stroke={respiratoryTone.outlineStroke} strokeWidth="1.25" strokeOpacity="0.95">
-              <path d="M154 104 C136 105 125 122 126 142 C127 156 136 164 149 159 C155 156 156 146 156 134 Z" />
-              <path d="M166 104 C184 105 195 122 194 142 C193 156 184 164 171 159 C165 156 164 146 164 134 Z" />
-            </g>
-          )}
+          <g
+            fill="none"
+            stroke={respiratoryTone.outlineStroke}
+            strokeWidth="1.25"
+            className="system-glow-layer pointer-events-none"
+            style={{ opacity: isEmphasized(BodySystemId.Respiratory) ? 0.95 : 0 }}
+          >
+            <path d="M154 104 C136 105 125 122 126 142 C127 156 136 164 149 159 C155 156 156 146 156 134 Z" />
+            <path d="M166 104 C184 105 195 122 194 142 C193 156 184 164 171 159 C165 156 164 146 164 134 Z" />
+          </g>
 
           {/* Clickable hit target */}
           <rect x="122" y="102" width="76" height="62" rx="18" fill="transparent" />
@@ -467,36 +480,29 @@ export function InteractiveBodySvg({
           onMouseLeave={() => onHoverSystem(null)}
           className="cursor-pointer focus:outline-none"
         >
-          {/* Soft blurred heart glow */}
-          <g
-            style={{
-              opacity: getZoneOpacity(BodySystemId.Cardio, cardioTone),
-              mixBlendMode: 'screen',
-              transition: 'opacity 200ms ease-out',
-            }}
-          >
-            <g
-              className={getPulseClass(cardioTone)}
-              style={{ animationDelay: '1.35s' }}
-              filter={getGlowFilter(BodySystemId.Cardio, cardioTone)}
-            >
+          <OrganGlowLayer
+            opacity={getZoneOpacity(BodySystemId.Cardio, cardioTone)}
+            haloOpacity={getHaloOpacity(BodySystemId.Cardio, cardioTone)}
+            isEmphasized={isEmphasized(BodySystemId.Cardio)}
+            isStrained={cardioTone.isStrained}
+            animationDelay="1.5s"
+            shapes={
               <path
                 d="M164 117 C173 111 182 120 179 134 C176 146 165 153 160 156 C154 150 147 140 149 128 C151 119 159 114 164 117 Z"
                 fill={cardioTone.glowColor}
               />
-            </g>
-          </g>
+            }
+          />
 
           {/* Thin crisp cardiac outline when selected or hovered */}
-          {isEmphasized(BodySystemId.Cardio) && (
-            <path
-              d="M164 117 C173 111 182 120 179 134 C176 146 165 153 160 156 C154 150 147 140 149 128 C151 119 159 114 164 117 Z"
-              fill="none"
-              stroke={cardioTone.outlineStroke}
-              strokeWidth="1.3"
-              strokeOpacity="0.98"
-            />
-          )}
+          <path
+            d="M164 117 C173 111 182 120 179 134 C176 146 165 153 160 156 C154 150 147 140 149 128 C151 119 159 114 164 117 Z"
+            fill="none"
+            stroke={cardioTone.outlineStroke}
+            strokeWidth="1.3"
+            className="system-glow-layer pointer-events-none"
+            style={{ opacity: isEmphasized(BodySystemId.Cardio) ? 0.98 : 0 }}
+          />
 
           {/* Generous heart click target */}
           <circle cx="164" cy="134" r="20" fill="transparent" />
@@ -517,36 +523,29 @@ export function InteractiveBodySvg({
           onMouseLeave={() => onHoverSystem(null)}
           className="cursor-pointer focus:outline-none"
         >
-          {/* Soft blurred abdominal organ glow */}
-          <g
-            style={{
-              opacity: getZoneOpacity(BodySystemId.Digestive, digestiveTone),
-              mixBlendMode: 'screen',
-              transition: 'opacity 200ms ease-out',
-            }}
-          >
-            <g
-              className={getPulseClass(digestiveTone)}
-              style={{ animationDelay: '1.8s' }}
-              filter={getGlowFilter(BodySystemId.Digestive, digestiveTone)}
-            >
+          <OrganGlowLayer
+            opacity={getZoneOpacity(BodySystemId.Digestive, digestiveTone)}
+            haloOpacity={getHaloOpacity(BodySystemId.Digestive, digestiveTone)}
+            isEmphasized={isEmphasized(BodySystemId.Digestive)}
+            isStrained={digestiveTone.isStrained}
+            animationDelay="2.0s"
+            shapes={
               <path
                 d="M132 162 C144 152 178 154 186 168 C191 182 190 214 178 224 C168 231 152 231 142 224 C130 214 128 182 132 162 Z"
                 fill={digestiveTone.glowColor}
               />
-            </g>
-          </g>
+            }
+          />
 
           {/* Thin crisp abdominal contour when selected or hovered */}
-          {isEmphasized(BodySystemId.Digestive) && (
-            <path
-              d="M132 162 C144 152 178 154 186 168 C191 182 190 214 178 224 C168 231 152 231 142 224 C130 214 128 182 132 162 Z"
-              fill="none"
-              stroke={digestiveTone.outlineStroke}
-              strokeWidth="1.25"
-              strokeOpacity="0.95"
-            />
-          )}
+          <path
+            d="M132 162 C144 152 178 154 186 168 C191 182 190 214 178 224 C168 231 152 231 142 224 C130 214 128 182 132 162 Z"
+            fill="none"
+            stroke={digestiveTone.outlineStroke}
+            strokeWidth="1.25"
+            className="system-glow-layer pointer-events-none"
+            style={{ opacity: isEmphasized(BodySystemId.Digestive) ? 0.95 : 0 }}
+          />
 
           {/* Generous abdominal hit area */}
           <rect x="128" y="154" width="64" height="78" rx="16" fill="transparent" />
@@ -567,37 +566,32 @@ export function InteractiveBodySvg({
           onMouseLeave={() => onHoverSystem(null)}
           className="cursor-pointer focus:outline-none"
         >
-          {/* Soft blurred cranial brain glow */}
-          <g
-            style={{
-              opacity: getZoneOpacity(BodySystemId.Neural, neuralTone),
-              mixBlendMode: 'screen',
-              transition: 'opacity 200ms ease-out',
-            }}
-          >
-            <g
-              className={getPulseClass(neuralTone)}
-              style={{ animationDelay: '2.25s' }}
-              filter={getGlowFilter(BodySystemId.Neural, neuralTone)}
-            >
-              <ellipse cx="160" cy="44" rx="22" ry="23" fill={neuralTone.glowColor} />
-              <rect x="156" y="64" width="8" height="22" rx="4" fill={neuralTone.glowColor} />
-            </g>
-          </g>
+          <OrganGlowLayer
+            opacity={getZoneOpacity(BodySystemId.Neural, neuralTone)}
+            haloOpacity={getHaloOpacity(BodySystemId.Neural, neuralTone)}
+            isEmphasized={isEmphasized(BodySystemId.Neural)}
+            isStrained={neuralTone.isStrained}
+            animationDelay="2.5s"
+            shapes={
+              <>
+                <ellipse cx="160" cy="44" rx="22" ry="23" fill={neuralTone.glowColor} />
+                <rect x="156" y="64" width="8" height="22" rx="4" fill={neuralTone.glowColor} />
+              </>
+            }
+          />
 
           {/* Thin crisp cranial brain outline when selected or hovered */}
-          {isEmphasized(BodySystemId.Neural) && (
-            <ellipse
-              cx="160"
-              cy="44"
-              rx="21"
-              ry="22"
-              fill="none"
-              stroke={neuralTone.outlineStroke}
-              strokeWidth="1.25"
-              strokeOpacity="0.95"
-            />
-          )}
+          <ellipse
+            cx="160"
+            cy="44"
+            rx="21"
+            ry="22"
+            fill="none"
+            stroke={neuralTone.outlineStroke}
+            strokeWidth="1.25"
+            className="system-glow-layer pointer-events-none"
+            style={{ opacity: isEmphasized(BodySystemId.Neural) ? 0.95 : 0 }}
+          />
 
           {/* Generous cranial hit area */}
           <circle cx="160" cy="46" r="28" fill="transparent" />
@@ -611,7 +605,7 @@ export function InteractiveBodySvg({
           />
         )}
 
-        {/* Precision near-edge organ boundary anchors for left-side and right-side causal curves */}
+        {/* Static precision near-edge organ boundary anchors (unanimated so coordinates never shift) */}
         <g aria-hidden="true" className="pointer-events-none">
           {/* Left-edge anchors (targets for Sleep, Food, Movement cards) */}
           <circle data-system-anchor-left={BodySystemId.Neural} cx="138" cy="44" r="1" fill="transparent" />
@@ -632,7 +626,7 @@ export function InteractiveBodySvg({
       </svg>
     </div>
   );
-}
+});
 
 function SelectedZoneCallout({
   system,

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useLayoutEffect,
   useMemo,
@@ -20,7 +21,6 @@ import {
 } from '../engine/systemScoringEngine';
 import {
   AnatomicalSliceSummary,
-  CrosshairReading,
   projectCrosshairCoordinates,
 } from '../engine/twinScannerEngine';
 import {
@@ -59,6 +59,21 @@ interface MeasuredAnchors {
   systemsRight: Partial<Record<BodySystemId, AnchorPoint>>;
 }
 
+interface ComputedCausalPath {
+  key: string;
+  category: LifestyleCategory;
+  system: BodySystemId;
+  netDelta: number;
+  strokeColor: string;
+  pathData: string;
+  endX: number;
+  endY: number;
+  midX: number;
+  midY: number;
+}
+
+const RESIZE_DEBOUNCE_MS = 120;
+
 function getEdgeStrokeColor(netDelta: number): string {
   if (netDelta >= 0) {
     return '#10B981';
@@ -68,6 +83,175 @@ function getEdgeStrokeColor(netDelta: number): string {
   }
   return '#F59E0B';
 }
+
+function areAnchorMapsEqual<K extends string>(
+  a: Partial<Record<K, AnchorPoint>>,
+  b: Partial<Record<K, AnchorPoint>>
+): boolean {
+  const keysA = Object.keys(a) as K[];
+  const keysB = Object.keys(b) as K[];
+  if (keysA.length !== keysB.length) {
+    return false;
+  }
+  for (const key of keysA) {
+    const ptA = a[key];
+    const ptB = b[key];
+    if (!ptA || !ptB) {
+      return false;
+    }
+    if (Math.abs(ptA.x - ptB.x) > 0.5 || Math.abs(ptA.y - ptB.y) > 0.5) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areMeasuredAnchorsEqual(
+  prev: MeasuredAnchors,
+  next: MeasuredAnchors
+): boolean {
+  return (
+    Math.abs(prev.width - next.width) <= 0.5 &&
+    Math.abs(prev.height - next.height) <= 0.5 &&
+    areAnchorMapsEqual(prev.cards, next.cards) &&
+    areAnchorMapsEqual(prev.systemsLeft, next.systemsLeft) &&
+    areAnchorMapsEqual(prev.systemsRight, next.systemsRight)
+  );
+}
+
+interface CausalLinksOverlayProps {
+  width: number;
+  height: number;
+  paths: ComputedCausalPath[];
+  focusedSystem: BodySystemId | null;
+  activeCategory: LifestyleCategory | null;
+}
+
+/**
+ * Memoized SVG overlay rendering precomputed curved causal paths.
+ * Never recalculates path geometry on hover or crosshair movement, and skips
+ * re-renders completely when only crosshair or scan-beam elevation changes.
+ */
+const CausalLinksOverlay = memo(function CausalLinksOverlay({
+  width,
+  height,
+  paths,
+  focusedSystem,
+  activeCategory,
+}: CausalLinksOverlayProps) {
+  if (width <= 0 || height <= 0 || paths.length === 0) {
+    return null;
+  }
+
+  const hasFocusContext = focusedSystem !== null || activeCategory !== null;
+
+  return (
+    <svg
+      aria-hidden="true"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      className="pointer-events-none absolute inset-0 z-[15] hidden h-full w-full md:block"
+    >
+      <defs>
+        <filter id="causal-line-glow" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.5" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+      </defs>
+
+      {paths.map((item) => {
+        const isEdgeHighlighted =
+          (focusedSystem !== null && item.system === focusedSystem) ||
+          (activeCategory !== null && item.category === activeCategory);
+
+        return (
+          <g
+            key={item.key}
+            style={{
+              opacity: hasFocusContext ? (isEdgeHighlighted ? 1 : 0.08) : 0.44,
+              willChange: 'opacity',
+              transition: 'opacity 180ms ease-out',
+            }}
+          >
+            {/* Static filtered highlight halo toggled purely by CSS opacity */}
+            <path
+              d={item.pathData}
+              fill="none"
+              stroke={item.strokeColor}
+              strokeWidth="3.2"
+              filter="url(#causal-line-glow)"
+              style={{
+                opacity: isEdgeHighlighted ? 0.28 : 0,
+                willChange: 'opacity',
+                transition: 'opacity 180ms ease-out',
+              }}
+            />
+
+            {/* Animated flowing curved dashed causal line terminating right on target zone */}
+            <path
+              d={item.pathData}
+              fill="none"
+              stroke={item.strokeColor}
+              strokeWidth={isEdgeHighlighted ? '2.1' : '1.4'}
+              strokeLinecap="round"
+              className={
+                isEdgeHighlighted
+                  ? 'causal-line-flow-active'
+                  : 'causal-line-flow'
+              }
+            />
+
+            {/* Crisp target termination ring directly on the organ zone edge */}
+            <circle
+              cx={item.endX}
+              cy={item.endY}
+              r={isEdgeHighlighted ? '4' : '2.4'}
+              fill="#070A12"
+              stroke={item.strokeColor}
+              strokeWidth={isEdgeHighlighted ? '2' : '1.4'}
+            />
+
+            {/* Compact tabular delta marker toggled via GPU-composited opacity */}
+            <g
+              transform={`translate(${item.midX}, ${item.midY})`}
+              style={{
+                opacity: isEdgeHighlighted ? 1 : 0,
+                willChange: 'opacity',
+                transition: 'opacity 160ms ease-out',
+              }}
+            >
+              <rect
+                x="-18"
+                y="-9"
+                width="36"
+                height="18"
+                rx="3"
+                fill="#07090E"
+                stroke={item.strokeColor}
+                strokeWidth="1"
+              />
+              <text
+                x="0"
+                y="3.5"
+                textAnchor="middle"
+                fill={item.strokeColor}
+                fontSize="10"
+                fontWeight="600"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                {item.netDelta >= 0 ? `+${item.netDelta}` : item.netDelta}
+              </text>
+            </g>
+          </g>
+        );
+      })}
+    </svg>
+  );
+});
 
 export function ScannerViewport({
   days,
@@ -87,7 +271,9 @@ export function ScannerViewport({
   onSelectSliceDepth,
 }: ScannerViewportProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [pointerReading, setPointerReading] = useState<CrosshairReading | null>(null);
+  const crosshairXRef = useRef<HTMLElement | null>(null);
+  const crosshairYRef = useRef<HTMLElement | null>(null);
+
   const [hoveredCategory, setHoveredCategory] = useState<LifestyleCategory | null>(null);
   const [lockedCategory, setLockedCategory] = useState<LifestyleCategory | null>(null);
   const [anchors, setAnchors] = useState<MeasuredAnchors>({
@@ -112,6 +298,7 @@ export function ScannerViewport({
     }
     return map;
   }, [lifestyleCards]);
+
   const leftCards = useMemo(
     () => lifestyleCards.filter((card) => card.side === 'left'),
     [lifestyleCards]
@@ -197,17 +384,20 @@ export function ScannerViewport({
       };
     });
 
-    setAnchors({
+    const measured: MeasuredAnchors = {
       width: stageRect.width,
       height: stageRect.height,
       cards: nextCards,
       systemsLeft: nextSystemsLeft,
       systemsRight: nextSystemsRight,
-    });
+    };
+
+    setAnchors((prev) =>
+      areMeasuredAnchorsEqual(prev, measured) ? prev : measured
+    );
   }, []);
 
-  const redrawKey = `${selectedDay.id}-${selectedDayIndex}`;
-
+  // Measure once on mount and recompute ONLY via a debounced ResizeObserver
   useLayoutEffect(() => {
     measureAnchors();
     const rafId = window.requestAnimationFrame(measureAnchors);
@@ -217,16 +407,92 @@ export function ScannerViewport({
       return () => window.cancelAnimationFrame(rafId);
     }
 
+    let debounceTimer: number | null = null;
     const observer = new ResizeObserver(() => {
-      measureAnchors();
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        measureAnchors();
+      }, RESIZE_DEBOUNCE_MS);
     });
     observer.observe(stageEl);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (debounceTimer !== null) {
+        window.clearTimeout(debounceTimer);
+      }
       observer.disconnect();
     };
-  }, [measureAnchors, redrawKey]);
+  }, [measureAnchors]);
+
+  // Compute all curved causal line geometry ONCE per layout or causal-edge change
+  const computedCausalPaths = useMemo<ComputedCausalPath[]>(() => {
+    if (anchors.width <= 0 || anchors.height <= 0) {
+      return [];
+    }
+
+    const result: ComputedCausalPath[] = [];
+
+    causalEdges.forEach((edge, edgeIndex) => {
+      const side = cardSideByCategory[edge.category];
+      const start = anchors.cards[edge.category];
+      const end =
+        side === 'left'
+          ? anchors.systemsLeft[edge.system]
+          : anchors.systemsRight[edge.system];
+
+      if (!start || !end) {
+        return;
+      }
+
+      // Ensure the curve always flows inward from the card to its near-side organ zone
+      if (side === 'left' && end.x <= start.x) {
+        return;
+      }
+      if (side === 'right' && end.x >= start.x) {
+        return;
+      }
+
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+
+      const curveBow =
+        Math.abs(dy) < 28
+          ? edgeIndex % 2 === 0
+            ? -24
+            : 24
+          : Math.sign(dy) * Math.min(26, Math.abs(dy) * 0.16);
+
+      const cx1 = start.x + dx * 0.42;
+      const cy1 = start.y + curveBow;
+      const cx2 = end.x - dx * 0.34;
+      const cy2 = end.y - curveBow * 0.35;
+
+      const pathData = `M ${start.x} ${start.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${end.x} ${end.y}`;
+      const midX = 0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
+      const midY = 0.125 * start.y + 0.375 * cy1 + 0.375 * cy2 + 0.125 * end.y;
+
+      result.push({
+        key: `${edge.category}-${edge.system}`,
+        category: edge.category,
+        system: edge.system,
+        netDelta: edge.netDelta,
+        strokeColor: getEdgeStrokeColor(edge.netDelta),
+        pathData,
+        endX: end.x,
+        endY: end.y,
+        midX,
+        midY,
+      });
+    });
+
+    return result;
+  }, [anchors, causalEdges, cardSideByCategory]);
+
+  const redrawKey = `${selectedDay.id}-${selectedDayIndex}`;
 
   const inspectedScore = focusedSystem ? scores[focusedSystem] : null;
   const inspectedTone =
@@ -237,20 +503,50 @@ export function ScannerViewport({
       ? causalLinks.find((link) => link.category === activeCategory) ?? null
       : causalLinks[0] ?? null;
 
-  const handleMouseMove = (event: MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const normX = (event.clientX - rect.left) / rect.width;
-    const normY = (event.clientY - rect.top) / rect.height;
-    setPointerReading(projectCrosshairCoordinates(normX, normY, ScanPlaneId.Coronal));
-  };
+  // Imperative crosshair update via refs & CSS custom properties — zero React state updates!
+  const handleMouseMove = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const stageEl = stageRef.current;
+    if (!stageEl) {
+      return;
+    }
 
-  const handleStageClick = (event: MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const normY = (event.clientY - rect.top) / rect.height;
-    onSelectSliceDepth(Math.round(normY * 100));
-  };
+    const rect = stageEl.getBoundingClientRect();
+    const relX = event.clientX - rect.left;
+    const relY = event.clientY - rect.top;
+    const reading = projectCrosshairCoordinates(
+      relX / rect.width,
+      relY / rect.height,
+      ScanPlaneId.Coronal
+    );
 
-  const formatSignedMm = (value: number) => `${value >= 0 ? '+' : ''}${value} mm`;
+    stageEl.dataset.probing = 'true';
+    stageEl.style.setProperty('--crosshair-x', `${Math.round(relX)}px`);
+    stageEl.style.setProperty('--crosshair-y', `${Math.round(relY)}px`);
+
+    if (crosshairXRef.current) {
+      const sign = reading.horizontalMm >= 0 ? '+' : '';
+      crosshairXRef.current.textContent = `${sign}${reading.horizontalMm} mm`;
+    }
+    if (crosshairYRef.current) {
+      crosshairYRef.current.textContent = `${reading.verticalMm} mm`;
+    }
+  }, []);
+
+  const handleMouseLeave = useCallback(() => {
+    const stageEl = stageRef.current;
+    if (stageEl) {
+      stageEl.dataset.probing = 'false';
+    }
+  }, []);
+
+  const handleStageClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const normY = (event.clientY - rect.top) / rect.height;
+      onSelectSliceDepth(Math.round(normY * 100));
+    },
+    [onSelectSliceDepth]
+  );
 
   const renderLifestyleCard = (card: LifestyleCardData) => {
     const cardEdges = causalEdges.filter((edge) => edge.category === card.category);
@@ -288,7 +584,7 @@ export function ScannerViewport({
         onMouseEnter={() => setHoveredCategory(card.category)}
         onMouseLeave={() => setHoveredCategory(null)}
         aria-pressed={lockedCategory === card.category}
-        className={`relative z-20 flex w-full flex-col rounded-md border px-3.5 py-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+        className={`relative z-20 flex h-[96px] w-full shrink-0 flex-col justify-between overflow-hidden rounded-md border px-3.5 py-2.5 text-left transition-colors transition-opacity duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
           isCardActive
             ? 'border-cyan-400/70 bg-[#0F1624] opacity-100'
             : isCardDimmed
@@ -296,7 +592,7 @@ export function ScannerViewport({
               : 'border-slate-800 bg-[#0B0F19]/95 opacity-100 hover:border-slate-700'
         }`}
       >
-        {/* Connector anchor port on the edge facing the human body */}
+        {/* Static connector anchor port on the edge facing the human body */}
         <span
           data-card-anchor={card.category}
           aria-hidden="true"
@@ -305,54 +601,74 @@ export function ScannerViewport({
           }`}
         />
 
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-xs font-semibold tracking-wide text-slate-200 whitespace-nowrap">
+        {/* Fixed single-line header */}
+        <div className="flex h-5 items-baseline justify-between gap-2 leading-5">
+          <span className="truncate text-xs font-semibold tracking-wide text-slate-200 whitespace-nowrap">
             {card.title}
           </span>
-          <span className="font-mono text-xs font-semibold tabular-nums text-cyan-300 whitespace-nowrap">
+          <span className="font-mono text-xs font-semibold tabular-nums text-cyan-300 whitespace-nowrap shrink-0">
             {card.primaryMetric}
           </span>
         </div>
 
-        <div className="mt-1 font-mono text-[11px] text-slate-400 truncate">
+        {/* Fixed single-line secondary metric */}
+        <div className="h-4 truncate font-mono text-[11px] leading-4 text-slate-400">
           {card.secondaryMetric}
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-1.5 font-mono text-[10px] tabular-nums">
-          {matchingSystemEdge ? (
-            <>
-              <span className="text-slate-300">
-                {BODY_SYSTEM_LABELS[matchingSystemEdge.system]}
-              </span>
+        {/* Fixed-height reserved footer slot with overlaid active system tag (zero layout shift) */}
+        <div className="relative h-5 shrink-0 border-t border-slate-800/80 pt-1 font-mono text-[10px] leading-4 tabular-nums">
+          {/* Default summary layer */}
+          <div
+            className="absolute inset-x-0 top-1 flex items-center justify-between gap-2 transition-opacity duration-150"
+            style={{
+              opacity: matchingSystemEdge ? 0 : 1,
+              willChange: 'opacity',
+            }}
+          >
+            <span className="truncate text-slate-500">
+              {cardEdges.length}{' '}
+              {cardEdges.length === 1 ? 'system link' : 'system links'}
+            </span>
+            {cardEdges.length > 0 && (
               <span
                 className={
-                  matchingSystemEdge.netDelta < 0
-                    ? 'font-semibold text-amber-300'
-                    : 'font-semibold text-emerald-400'
+                  totalNet < 0 ? 'text-amber-300' : 'text-emerald-400'
                 }
               >
-                {matchingSystemEdge.netDelta >= 0
-                  ? `+${matchingSystemEdge.netDelta}`
-                  : matchingSystemEdge.netDelta}
+                {totalNet >= 0 ? `+${totalNet}` : totalNet}
               </span>
-            </>
-          ) : (
-            <>
-              <span className="text-slate-500">
-                {cardEdges.length}{' '}
-                {cardEdges.length === 1 ? 'system link' : 'system links'}
-              </span>
-              {cardEdges.length > 0 && (
+            )}
+          </div>
+
+          {/* Focused system tag overlay inside reserved space */}
+          <div
+            className="absolute inset-x-0 top-1 flex items-center justify-between gap-2 transition-opacity duration-150"
+            style={{
+              opacity: matchingSystemEdge ? 1 : 0,
+              willChange: 'opacity',
+            }}
+            aria-hidden={!matchingSystemEdge}
+          >
+            {matchingSystemEdge && (
+              <>
+                <span className="truncate text-slate-200">
+                  {BODY_SYSTEM_LABELS[matchingSystemEdge.system]}
+                </span>
                 <span
                   className={
-                    totalNet < 0 ? 'text-amber-300' : 'text-emerald-400'
+                    matchingSystemEdge.netDelta < 0
+                      ? 'font-semibold text-amber-300'
+                      : 'font-semibold text-emerald-400'
                   }
                 >
-                  {totalNet >= 0 ? `+${totalNet}` : totalNet}
+                  {matchingSystemEdge.netDelta >= 0
+                    ? `+${matchingSystemEdge.netDelta}`
+                    : matchingSystemEdge.netDelta}
                 </span>
-              )}
-            </>
-          )}
+              </>
+            )}
+          </div>
         </div>
       </button>
     );
@@ -420,12 +736,13 @@ export function ScannerViewport({
       {/* Interactive Human Body Medical Scanner Stage with Lifestyle Input Cards & Animated Causal Lines */}
       <div
         ref={stageRef}
+        data-probing="false"
         role="region"
         aria-label="Interactive human body scanner with animated causal pathways from lifestyle inputs."
         onMouseMove={handleMouseMove}
-        onMouseLeave={() => setPointerReading(null)}
+        onMouseLeave={handleMouseLeave}
         onClick={handleStageClick}
-        className="scanner-grid relative flex min-h-[520px] flex-1 cursor-crosshair flex-col justify-between overflow-hidden bg-[#070A12] px-4 py-6 sm:px-5 sm:py-7"
+        className="scanner-stage scanner-grid relative flex min-h-[520px] flex-1 cursor-crosshair flex-col justify-between overflow-hidden bg-[#070A12] px-4 py-6 sm:px-5 sm:py-7"
       >
         <div className="scanner-grid-fine pointer-events-none absolute inset-0 opacity-60" />
 
@@ -444,180 +761,40 @@ export function ScannerViewport({
             className="h-full w-full transition-transform duration-100 ease-out"
             style={{
               transform: `translateY(${sliceDepthPercent}%)`,
+              willChange: 'transform',
             }}
           >
             <div className="h-px w-full bg-cyan-400/65 shadow-[0_0_12px_rgba(34,211,238,0.45)]" />
           </div>
         </div>
 
-        {/* Measured Animated SVG Causal Connector Overlay (md+ horizontal layout) */}
-        {anchors.width > 0 && anchors.height > 0 && (
-          <svg
-            aria-hidden="true"
-            width={anchors.width}
-            height={anchors.height}
-            viewBox={`0 0 ${anchors.width} ${anchors.height}`}
-            className="pointer-events-none absolute inset-0 z-[15] hidden h-full w-full md:block"
-          >
-            <defs>
-              <filter id="causal-line-glow" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="2.5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
+        {/* Memoized Precomputed Animated SVG Causal Connector Overlay (md+ horizontal layout) */}
+        <CausalLinksOverlay
+          width={anchors.width}
+          height={anchors.height}
+          paths={computedCausalPaths}
+          focusedSystem={focusedSystem}
+          activeCategory={activeCategory}
+        />
 
-            {causalEdges.map((edge, edgeIndex) => {
-              const side = cardSideByCategory[edge.category];
-              const start = anchors.cards[edge.category];
-              const end =
-                side === 'left'
-                  ? anchors.systemsLeft[edge.system]
-                  : anchors.systemsRight[edge.system];
-
-              if (!start || !end) {
-                return null;
-              }
-
-              // Ensure the curve always flows inward from the card to its near-side organ zone
-              if (side === 'left' && end.x <= start.x) {
-                return null;
-              }
-              if (side === 'right' && end.x >= start.x) {
-                return null;
-              }
-
-              const isEdgeHighlighted =
-                (focusedSystem !== null && edge.system === focusedSystem) ||
-                (activeCategory !== null && edge.category === activeCategory);
-
-              const hasFocusContext =
-                focusedSystem !== null || activeCategory !== null;
-
-              const strokeColor = getEdgeStrokeColor(edge.netDelta);
-              const dx = end.x - start.x;
-              const dy = end.y - start.y;
-
-              // Graceful curved S-arc with subtle fan-out bow so near-horizontal lines stay clearly curved
-              const curveBow =
-                Math.abs(dy) < 28
-                  ? (edgeIndex % 2 === 0 ? -24 : 24)
-                  : Math.sign(dy) * Math.min(26, Math.abs(dy) * 0.16);
-
-              const cx1 = start.x + dx * 0.42;
-              const cy1 = start.y + curveBow;
-              const cx2 = end.x - dx * 0.34;
-              const cy2 = end.y - curveBow * 0.35;
-
-              const pathData = `M ${start.x} ${start.y} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${end.x} ${end.y}`;
-
-              // Cubic Bezier midpoint at t = 0.5 for highlighted delta tag
-              const midX =
-                0.125 * start.x + 0.375 * cx1 + 0.375 * cx2 + 0.125 * end.x;
-              const midY =
-                0.125 * start.y + 0.375 * cy1 + 0.375 * cy2 + 0.125 * end.y;
-
-              return (
-                <g
-                  key={`${edge.category}-${edge.system}`}
-                  style={{
-                    opacity: hasFocusContext
-                      ? isEdgeHighlighted
-                        ? 1
-                        : 0.08
-                      : 0.44,
-                    transition: 'opacity 180ms ease-out',
-                  }}
-                >
-                  {/* Subtle solid base trace for highlighted edges */}
-                  {isEdgeHighlighted && (
-                    <path
-                      d={pathData}
-                      fill="none"
-                      stroke={strokeColor}
-                      strokeWidth="3.2"
-                      strokeOpacity="0.24"
-                      filter="url(#causal-line-glow)"
-                    />
-                  )}
-
-                  {/* Animated flowing curved dashed causal line terminating right on target zone */}
-                  <path
-                    d={pathData}
-                    fill="none"
-                    stroke={strokeColor}
-                    strokeWidth={isEdgeHighlighted ? '2.2' : '1.4'}
-                    strokeLinecap="round"
-                    className={
-                      isEdgeHighlighted
-                        ? 'causal-line-flow-active'
-                        : 'causal-line-flow'
-                    }
-                    filter={isEdgeHighlighted ? 'url(#causal-line-glow)' : undefined}
-                  />
-
-                  {/* Crisp target termination ring directly on the organ zone edge */}
-                  <circle
-                    cx={end.x}
-                    cy={end.y}
-                    r={isEdgeHighlighted ? '4.2' : '2.4'}
-                    fill="#070A12"
-                    stroke={strokeColor}
-                    strokeWidth={isEdgeHighlighted ? '2' : '1.4'}
-                  />
-
-                  {/* Compact tabular delta marker when highlighted */}
-                  {isEdgeHighlighted && (
-                    <g transform={`translate(${midX}, ${midY})`}>
-                      <rect
-                        x="-18"
-                        y="-9"
-                        width="36"
-                        height="18"
-                        rx="3"
-                        fill="#07090E"
-                        stroke={strokeColor}
-                        strokeWidth="1"
-                      />
-                      <text
-                        x="0"
-                        y="3.5"
-                        textAnchor="middle"
-                        fill={strokeColor}
-                        fontSize="10"
-                        fontWeight="600"
-                        fontFamily="JetBrains Mono, monospace"
-                      >
-                        {edge.netDelta >= 0 ? `+${edge.netDelta}` : edge.netDelta}
-                      </text>
-                    </g>
-                  )}
-                </g>
-              );
-            })}
-          </svg>
-        )}
-
-        {/* Top HUD Status Bar inside stage */}
-        <div className="relative z-20 flex flex-wrap items-start justify-between gap-3 pb-3">
+        {/* Top HUD Status Bar inside stage (fixed height to prevent layout shifts) */}
+        <div className="relative z-20 flex min-h-[28px] flex-wrap items-center justify-between gap-3 pb-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-400">
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="h-2 w-2 rounded-xs bg-emerald-400" aria-hidden="true" />
               Optimal 75–100 / Positive
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="h-2 w-2 rounded-xs bg-amber-400" aria-hidden="true" />
               Moderate 55–74 / Strain
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="h-2 w-2 rounded-xs bg-rose-400" aria-hidden="true" />
               Strained 0–54 / Heavy
             </span>
           </div>
 
-          <div className="font-mono text-xs tabular-nums text-right">
+          <div className="h-5 font-mono text-xs leading-5 tabular-nums whitespace-nowrap text-right">
             {focusedSystem && inspectedTone && inspectedScore !== null ? (
               <span className={inspectedTone.textClass}>
                 {BODY_SYSTEM_LABELS[focusedSystem]}: {inspectedScore} / 100 · {inspectedTone.label}
@@ -656,32 +833,36 @@ export function ScannerViewport({
           </div>
         </div>
 
-        {/* Bottom Crosshair & Elevation Readout */}
-        <div className="relative z-20 flex items-end justify-between gap-4 pt-3 font-mono text-[11px] tabular-nums">
-          <div className="text-slate-300">
-            {pointerReading ? (
-              <div className="flex items-center gap-3">
-                <span>
-                  X:{' '}
-                  <strong className="font-medium text-cyan-300">
-                    {formatSignedMm(pointerReading.horizontalMm)}
-                  </strong>
-                </span>
-                <span>
-                  Y:{' '}
-                  <strong className="font-medium text-cyan-300">
-                    {pointerReading.verticalMm} mm
-                  </strong>
-                </span>
-              </div>
-            ) : (
-              <span className="text-slate-500">
-                {isScanning ? 'Automated sweep running' : 'Hover grid to probe coordinates'}
+        {/* Bottom Crosshair & Elevation Readout (ref-driven, zero React state updates) */}
+        <div className="relative z-20 flex h-5 items-end justify-between gap-4 pt-3 font-mono text-[11px] tabular-nums">
+          <div className="relative h-4 flex-1 text-slate-300">
+            <div className="crosshair-readout-active absolute inset-y-0 left-0 flex items-center gap-3 opacity-0 transition-opacity duration-100">
+              <span>
+                X:{' '}
+                <strong
+                  ref={crosshairXRef}
+                  className="font-medium text-cyan-300"
+                >
+                  +0 mm
+                </strong>
               </span>
-            )}
+              <span>
+                Y:{' '}
+                <strong
+                  ref={crosshairYRef}
+                  className="font-medium text-cyan-300"
+                >
+                  0 mm
+                </strong>
+              </span>
+            </div>
+
+            <span className="crosshair-readout-idle absolute inset-y-0 left-0 flex items-center text-slate-500 transition-opacity duration-100">
+              {isScanning ? 'Automated sweep running' : 'Hover grid to probe coordinates'}
+            </span>
           </div>
 
-          <div className="text-right">
+          <div className="shrink-0 whitespace-nowrap text-right">
             <span className="text-cyan-300">{sliceSummary.regionName}</span>
             <span className="mx-2 text-slate-600" aria-hidden="true">
               ·
