@@ -6,12 +6,14 @@ import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { ModuleOverview } from './components/ModuleOverview';
 import { ScannerViewport } from './components/ScannerViewport';
+import { SystemScoresPanel } from './components/SystemScoresPanel';
 import {
   cloneDemoDays,
   DailyBiometricLog,
   DEMO_PROFILE,
 } from './data/demoProfile';
 import { ScanLayerId, ScanPlaneId } from './data/scannerConfig';
+import { evaluateDailySystems } from './engine/systemScoringEngine';
 import {
   clampSliceDepth,
   createInitialScannerState,
@@ -106,6 +108,7 @@ export default function App() {
   };
 
   const selectedDay = days[selectedDayIndex] ?? days[0];
+  const systemEvaluation = evaluateDailySystems(selectedDay);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#07090E] text-slate-100">
@@ -144,6 +147,11 @@ export default function App() {
           onSelectDay={setSelectedDayIndex}
           onUpdateDay={handleUpdateDay}
           onResetDay={handleResetDay}
+        />
+
+        <SystemScoresPanel
+          selectedDay={selectedDay}
+          evaluation={systemEvaluation}
         />
 
         <ModuleOverview />

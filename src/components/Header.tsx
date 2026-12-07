@@ -33,6 +33,12 @@ export function Header({ isScanning, onToggleScan }: HeaderProps) {
             Daily Log
           </a>
           <a
+            href="#system-scores"
+            className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          >
+            Scores
+          </a>
+          <a
             href="#modules"
             className="whitespace-nowrap shrink-0 py-1 transition-colors hover:text-slate-100 hover:underline hover:underline-offset-8 hover:decoration-cyan-400/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
           >

@@ -1,0 +1,597 @@
+import {
+  DailyBiometricLog,
+  SleepQuality,
+  WorkoutIntensity,
+} from '../data/demoProfile';
+
+export enum BodySystemId {
+  Neural = 'neural',
+  Cardio = 'cardio',
+  Respiratory = 'respiratory',
+  Muscular = 'muscular',
+  Skeletal = 'skeletal',
+  Digestive = 'digestive',
+}
+
+export interface CausalLink {
+  cause: string;
+  effect: string;
+  system: BodySystemId;
+  delta: number;
+}
+
+export interface SystemScores {
+  neural: number;
+  cardio: number;
+  respiratory: number;
+  muscular: number;
+  skeletal: number;
+  digestive: number;
+}
+
+export interface SingleSystemEvaluation {
+  score: number;
+  links: CausalLink[];
+}
+
+export interface DailyTwinEvaluation {
+  scores: SystemScores;
+  causalLinks: CausalLink[];
+}
+
+export const BODY_SYSTEM_LABELS: Record<BodySystemId, string> = {
+  [BodySystemId.Neural]: 'Neural',
+  [BodySystemId.Cardio]: 'Cardio',
+  [BodySystemId.Respiratory]: 'Respiratory',
+  [BodySystemId.Muscular]: 'Muscular',
+  [BodySystemId.Skeletal]: 'Skeletal',
+  [BodySystemId.Digestive]: 'Digestive',
+};
+
+/**
+ * Clamp any raw system score into the normalized 0-100 integer range.
+ */
+export function clampScore(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function formatSignedDelta(delta: number): string {
+  return delta >= 0 ? `+${delta}` : `${delta}`;
+}
+
+function createLink(
+  system: BodySystemId,
+  cause: string,
+  effectLabel: string,
+  delta: number
+): CausalLink {
+  return {
+    cause,
+    effect: `${effectLabel} ${formatSignedDelta(delta)}`,
+    system,
+    delta,
+  };
+}
+
+/**
+ * Neural System (0-100)
+ * Driven primarily by sleep duration, sleep quality, stress load, screen fatigue, and focus balance.
+ */
+export function evaluateNeuralSystem(day: DailyBiometricLog): SingleSystemEvaluation {
+  let score = 72;
+  const links: CausalLink[] = [];
+
+  // Rule 1: Sleep duration relative to a 7.0h recovery threshold.
+  if (day.sleepHours < 7) {
+    const penalty = -Math.round((7 - day.sleepHours) * 11);
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Neural, `sleep ${day.sleepHours}h`, 'neural recovery', penalty)
+    );
+  } else if (day.sleepHours <= 9) {
+    const bonus = 10;
+    score += bonus;
+    links.push(
+      createLink(BodySystemId.Neural, `sleep ${day.sleepHours}h`, 'neural recovery', bonus)
+    );
+  } else {
+    const penalty = -4;
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Neural, `sleep ${day.sleepHours}h`, 'circadian grogginess', penalty)
+    );
+  }
+
+  // Rule 2: Subjective sleep quality modifies deep neural restoration.
+  if (day.sleepQuality === SleepQuality.Restorative) {
+    score += 8;
+    links.push(createLink(BodySystemId.Neural, 'restorative sleep', 'synaptic recovery', 8));
+  } else if (day.sleepQuality === SleepQuality.Good) {
+    score += 4;
+    links.push(createLink(BodySystemId.Neural, 'good sleep quality', 'synaptic recovery', 4));
+  } else if (day.sleepQuality === SleepQuality.Fair) {
+    score -= 4;
+    links.push(createLink(BodySystemId.Neural, 'fair sleep quality', 'neural restoration', -4));
+  } else if (day.sleepQuality === SleepQuality.Poor) {
+    score -= 10;
+    links.push(createLink(BodySystemId.Neural, 'poor sleep quality', 'neural restoration', -10));
+  }
+
+  // Rule 3: Psychological stress above 6 increases sympathetic load.
+  if (day.stressLevel >= 7) {
+    const penalty = -(day.stressLevel - 5) * 4;
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Neural, `stress ${day.stressLevel}/10`, 'neural load', penalty)
+    );
+  } else if (day.stressLevel <= 3) {
+    score += 6;
+    links.push(
+      createLink(BodySystemId.Neural, `stress ${day.stressLevel}/10`, 'autonomic calm', 6)
+    );
+  }
+
+  // Rule 4: Extended screen exposure beyond 8h contributes to visual/cognitive fatigue.
+  if (day.screenHours > 8) {
+    const penalty = -Math.round((day.screenHours - 8) * 3);
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Neural, `screen ${day.screenHours}h`, 'cognitive fatigue', penalty)
+    );
+  }
+
+  // Rule 5: Productive focus window (4.5-7.5h) reflects stable executive tone.
+  if (day.focusHours >= 4.5 && day.focusHours <= 7.5) {
+    score += 4;
+    links.push(createLink(BodySystemId.Neural, `focus ${day.focusHours}h`, 'cognitive tone', 4));
+  } else if (day.focusHours < 4) {
+    score -= 4;
+    links.push(createLink(BodySystemId.Neural, `focus ${day.focusHours}h`, 'mental sharpness', -4));
+  }
+
+  return { score: clampScore(score), links };
+}
+
+/**
+ * Cardio System (0-100)
+ * Driven by daily steps, workout duration/intensity, hydration, sleep, and stress strain.
+ */
+export function evaluateCardioSystem(day: DailyBiometricLog): SingleSystemEvaluation {
+  let score = 68;
+  const links: CausalLink[] = [];
+
+  // Rule 1: Daily ambulatory volume supports baseline cardiovascular tone.
+  if (day.steps >= 10000) {
+    score += 12;
+    links.push(createLink(BodySystemId.Cardio, `${day.steps} steps`, 'aerobic output', 12));
+  } else if (day.steps >= 7000) {
+    score += 6;
+    links.push(createLink(BodySystemId.Cardio, `${day.steps} steps`, 'aerobic output', 6));
+  } else if (day.steps < 6000) {
+    score -= 10;
+    links.push(createLink(BodySystemId.Cardio, `${day.steps} steps`, 'cardio activity', -10));
+  }
+
+  // Rule 2: Structured workout conditioning based on intensity and duration.
+  if (day.workoutMinutes >= 30) {
+    const bonus =
+      day.workoutIntensity === WorkoutIntensity.High
+        ? 14
+        : day.workoutIntensity === WorkoutIntensity.Moderate
+          ? 10
+          : 5;
+    score += bonus;
+    links.push(
+      createLink(
+        BodySystemId.Cardio,
+        `${day.workoutMinutes}m ${day.workoutIntensity.toLowerCase()} workout`,
+        'cardio conditioning',
+        bonus
+      )
+    );
+  } else if (day.workoutMinutes === 0) {
+    score -= 4;
+    links.push(createLink(BodySystemId.Cardio, '0m workout', 'cardio stimulus', -4));
+  }
+
+  // Rule 3: High stress elevates vascular tension and heart-rate strain.
+  if (day.stressLevel >= 7) {
+    const penalty = -(day.stressLevel - 6) * 4;
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Cardio, `stress ${day.stressLevel}/10`, 'cardiac strain', penalty)
+    );
+  }
+
+  // Rule 4: Hydration maintains plasma volume.
+  if (day.hydrationLiters < 2.0) {
+    score -= 8;
+    links.push(
+      createLink(BodySystemId.Cardio, `hydration ${day.hydrationLiters}L`, 'blood volume', -8)
+    );
+  } else if (day.hydrationLiters >= 2.5) {
+    score += 5;
+    links.push(
+      createLink(BodySystemId.Cardio, `hydration ${day.hydrationLiters}L`, 'circulation', 5)
+    );
+  }
+
+  // Rule 5: Short sleep reduces overnight heart-rate recovery.
+  if (day.sleepHours < 6) {
+    score -= 8;
+    links.push(
+      createLink(BodySystemId.Cardio, `sleep ${day.sleepHours}h`, 'heart-rate recovery', -8)
+    );
+  }
+
+  return { score: clampScore(score), links };
+}
+
+/**
+ * Respiratory System (0-100)
+ * Driven by aerobic ventilation volume, sitting posture compression, stress breathing, and hydration.
+ */
+export function evaluateRespiratorySystem(day: DailyBiometricLog): SingleSystemEvaluation {
+  let score = 74;
+  const links: CausalLink[] = [];
+
+  // Rule 1: Aerobic workout duration expands ventilatory capacity.
+  if (day.workoutMinutes >= 45) {
+    score += 10;
+    links.push(
+      createLink(
+        BodySystemId.Respiratory,
+        `${day.workoutMinutes}m workout`,
+        'ventilatory capacity',
+        10
+      )
+    );
+  } else if (day.workoutMinutes >= 20) {
+    score += 5;
+    links.push(
+      createLink(BodySystemId.Respiratory, `${day.workoutMinutes}m workout`, 'oxygen uptake', 5)
+    );
+  } else if (day.workoutMinutes === 0) {
+    score -= 5;
+    links.push(
+      createLink(BodySystemId.Respiratory, '0m workout', 'aerobic ventilation', -5)
+    );
+  }
+
+  // Rule 2: High step count reinforces steady upright breathing.
+  if (day.steps >= 10000) {
+    score += 6;
+    links.push(
+      createLink(BodySystemId.Respiratory, `${day.steps} steps`, 'respiratory rhythm', 6)
+    );
+  }
+
+  // Rule 3: Prolonged sitting compresses thoracic expansion.
+  if (day.sittingHours > 8) {
+    const penalty = -Math.round((day.sittingHours - 8) * 3.5);
+    score += penalty;
+    links.push(
+      createLink(
+        BodySystemId.Respiratory,
+        `sitting ${day.sittingHours}h`,
+        'thoracic expansion',
+        penalty
+      )
+    );
+  }
+
+  // Rule 4: Elevated stress encourages shallow upper-chest breathing.
+  if (day.stressLevel >= 7) {
+    const penalty = -(day.stressLevel - 6) * 3;
+    score += penalty;
+    links.push(
+      createLink(
+        BodySystemId.Respiratory,
+        `stress ${day.stressLevel}/10`,
+        'breathing depth',
+        penalty
+      )
+    );
+  }
+
+  // Rule 5: Hydration supports airway mucosal clearance.
+  if (day.hydrationLiters < 2.0) {
+    score -= 5;
+    links.push(
+      createLink(
+        BodySystemId.Respiratory,
+        `hydration ${day.hydrationLiters}L`,
+        'airway hydration',
+        -5
+      )
+    );
+  } else if (day.hydrationLiters >= 2.5) {
+    score += 4;
+    links.push(
+      createLink(
+        BodySystemId.Respiratory,
+        `hydration ${day.hydrationLiters}L`,
+        'airway hydration',
+        4
+      )
+    );
+  }
+
+  return { score: clampScore(score), links };
+}
+
+/**
+ * Muscular System (0-100)
+ * Driven by training load, protein availability, overnight sleep repair, and hydration.
+ */
+export function evaluateMuscularSystem(day: DailyBiometricLog): SingleSystemEvaluation {
+  let score = 70;
+  const links: CausalLink[] = [];
+
+  // Rule 1: Workout stimulus vs acute high-volume fatigue.
+  if (day.workoutIntensity === WorkoutIntensity.High && day.workoutMinutes >= 60) {
+    score -= 8;
+    links.push(
+      createLink(
+        BodySystemId.Muscular,
+        `${day.workoutMinutes}m high workout`,
+        'acute muscle fatigue',
+        -8
+      )
+    );
+  } else if (day.workoutIntensity === WorkoutIntensity.Moderate && day.workoutMinutes >= 30) {
+    score += 10;
+    links.push(
+      createLink(
+        BodySystemId.Muscular,
+        `${day.workoutMinutes}m moderate workout`,
+        'muscular readiness',
+        10
+      )
+    );
+  } else if (day.workoutIntensity === WorkoutIntensity.Light && day.workoutMinutes >= 15) {
+    score += 6;
+    links.push(
+      createLink(
+        BodySystemId.Muscular,
+        `${day.workoutMinutes}m light activity`,
+        'active recovery',
+        6
+      )
+    );
+  } else if (day.workoutIntensity === WorkoutIntensity.Rest) {
+    score += 4;
+    links.push(createLink(BodySystemId.Muscular, 'rest day', 'tissue recovery', 4));
+  }
+
+  // Rule 2: Dietary protein supports myofibrillar repair.
+  if (day.meals.proteinG >= 130) {
+    score += 10;
+    links.push(
+      createLink(BodySystemId.Muscular, `protein ${day.meals.proteinG}g`, 'muscle repair', 10)
+    );
+  } else if (day.meals.proteinG >= 100) {
+    score += 4;
+    links.push(
+      createLink(BodySystemId.Muscular, `protein ${day.meals.proteinG}g`, 'muscle repair', 4)
+    );
+  } else {
+    score -= 10;
+    links.push(
+      createLink(BodySystemId.Muscular, `protein ${day.meals.proteinG}g`, 'protein synthesis', -10)
+    );
+  }
+
+  // Rule 3: Deep sleep drives overnight growth-hormone tissue repair.
+  if (day.sleepHours >= 7.5) {
+    score += 8;
+    links.push(
+      createLink(BodySystemId.Muscular, `sleep ${day.sleepHours}h`, 'muscle recovery', 8)
+    );
+  } else if (day.sleepHours < 6) {
+    score -= 12;
+    links.push(
+      createLink(BodySystemId.Muscular, `sleep ${day.sleepHours}h`, 'muscle recovery', -12)
+    );
+  }
+
+  // Rule 4: Hydration prevents cramping and aids nutrient transport.
+  if (day.hydrationLiters >= 2.8) {
+    score += 4;
+    links.push(
+      createLink(
+        BodySystemId.Muscular,
+        `hydration ${day.hydrationLiters}L`,
+        'cellular hydration',
+        4
+      )
+    );
+  } else if (day.hydrationLiters < 2.0) {
+    score -= 6;
+    links.push(
+      createLink(
+        BodySystemId.Muscular,
+        `hydration ${day.hydrationLiters}L`,
+        'muscle hydration',
+        -6
+      )
+    );
+  }
+
+  return { score: clampScore(score), links };
+}
+
+/**
+ * Skeletal System (0-100)
+ * Driven by weight-bearing movement, prolonged sitting posture load, nutritional support, and impact strain.
+ */
+export function evaluateSkeletalSystem(day: DailyBiometricLog): SingleSystemEvaluation {
+  let score = 74;
+  const links: CausalLink[] = [];
+
+  // Rule 1: Weight-bearing steps stimulate bone/joint mobility.
+  if (day.steps >= 9000) {
+    score += 10;
+    links.push(
+      createLink(BodySystemId.Skeletal, `${day.steps} steps`, 'weight-bearing support', 10)
+    );
+  } else if (day.steps >= 6000) {
+    score += 4;
+    links.push(createLink(BodySystemId.Skeletal, `${day.steps} steps`, 'joint mobility', 4));
+  } else {
+    score -= 8;
+    links.push(createLink(BodySystemId.Skeletal, `${day.steps} steps`, 'weight-bearing load', -8));
+  }
+
+  // Rule 2: Sitting beyond 8h increases spinal and hip joint compression.
+  if (day.sittingHours > 8) {
+    const penalty = -Math.round((day.sittingHours - 8) * 4);
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Skeletal, `sitting ${day.sittingHours}h`, 'postural strain', penalty)
+    );
+  } else if (day.sittingHours <= 6) {
+    score += 6;
+    links.push(
+      createLink(BodySystemId.Skeletal, `sitting ${day.sittingHours}h`, 'spinal alignment', 6)
+    );
+  }
+
+  // Rule 3: Adequate protein supports connective and bone matrix turnover.
+  if (day.meals.proteinG >= 120) {
+    score += 5;
+    links.push(
+      createLink(BodySystemId.Skeletal, `protein ${day.meals.proteinG}g`, 'structural support', 5)
+    );
+  }
+
+  // Rule 4: Very long high-intensity sessions add short-term joint impact load.
+  if (day.workoutIntensity === WorkoutIntensity.High && day.workoutMinutes >= 75) {
+    score -= 5;
+    links.push(
+      createLink(
+        BodySystemId.Skeletal,
+        `${day.workoutMinutes}m high workout`,
+        'joint impact load',
+        -5
+      )
+    );
+  }
+
+  return { score: clampScore(score), links };
+}
+
+/**
+ * Digestive System (0-100)
+ * Driven by sugar load, hydration, calorie balance, gut-brain stress, and daily movement.
+ */
+export function evaluateDigestiveSystem(day: DailyBiometricLog): SingleSystemEvaluation {
+  let score = 74;
+  const links: CausalLink[] = [];
+
+  // Rule 1: Excess daily sugar above 50g elevates glycemic and gut load.
+  if (day.meals.sugarG > 50) {
+    const penalty = -Math.round((day.meals.sugarG - 50) * 0.6);
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Digestive, `sugar ${day.meals.sugarG}g`, 'glycemic load', penalty)
+    );
+  } else if (day.meals.sugarG <= 38) {
+    score += 6;
+    links.push(
+      createLink(BodySystemId.Digestive, `sugar ${day.meals.sugarG}g`, 'glycemic stability', 6)
+    );
+  }
+
+  // Rule 2: Hydration is essential for digestive transit.
+  if (day.hydrationLiters >= 2.5) {
+    score += 8;
+    links.push(
+      createLink(BodySystemId.Digestive, `hydration ${day.hydrationLiters}L`, 'gut motility', 8)
+    );
+  } else if (day.hydrationLiters < 2.0) {
+    score -= 10;
+    links.push(
+      createLink(BodySystemId.Digestive, `hydration ${day.hydrationLiters}L`, 'gut motility', -10)
+    );
+  }
+
+  // Rule 3: Moderate daily calorie intake supports steady digestion.
+  if (day.meals.calories >= 1900 && day.meals.calories <= 2700) {
+    score += 5;
+    links.push(
+      createLink(
+        BodySystemId.Digestive,
+        `${day.meals.calories} kcal`,
+        'metabolic balance',
+        5
+      )
+    );
+  } else if (day.meals.calories > 2800) {
+    score -= 6;
+    links.push(
+      createLink(BodySystemId.Digestive, `${day.meals.calories} kcal`, 'digestive load', -6)
+    );
+  } else if (day.meals.calories < 1600) {
+    score -= 6;
+    links.push(
+      createLink(BodySystemId.Digestive, `${day.meals.calories} kcal`, 'energy intake', -6)
+    );
+  }
+
+  // Rule 4: High stress slows gastrointestinal motility via the gut-brain axis.
+  if (day.stressLevel >= 7) {
+    const penalty = -(day.stressLevel - 6) * 4;
+    score += penalty;
+    links.push(
+      createLink(BodySystemId.Digestive, `stress ${day.stressLevel}/10`, 'gut motility', penalty)
+    );
+  }
+
+  // Rule 5: Walking assists digestive transit; prolonged sitting slows it.
+  if (day.steps >= 7500) {
+    score += 4;
+    links.push(createLink(BodySystemId.Digestive, `${day.steps} steps`, 'digestive transit', 4));
+  } else if (day.sittingHours > 9) {
+    score -= 5;
+    links.push(
+      createLink(BodySystemId.Digestive, `sitting ${day.sittingHours}h`, 'digestive transit', -5)
+    );
+  }
+
+  return { score: clampScore(score), links };
+}
+
+/**
+ * Pure aggregator mapping a single day's biometric inputs to 0-100 scores across
+ * all six physiological systems plus transparent causal links sorted by impact magnitude.
+ */
+export function evaluateDailySystems(day: DailyBiometricLog): DailyTwinEvaluation {
+  const neural = evaluateNeuralSystem(day);
+  const cardio = evaluateCardioSystem(day);
+  const respiratory = evaluateRespiratorySystem(day);
+  const muscular = evaluateMuscularSystem(day);
+  const skeletal = evaluateSkeletalSystem(day);
+  const digestive = evaluateDigestiveSystem(day);
+
+  const causalLinks = [
+    ...neural.links,
+    ...cardio.links,
+    ...respiratory.links,
+    ...muscular.links,
+    ...skeletal.links,
+    ...digestive.links,
+  ].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+
+  return {
+    scores: {
+      neural: neural.score,
+      cardio: cardio.score,
+      respiratory: respiratory.score,
+      muscular: muscular.score,
+      skeletal: skeletal.score,
+      digestive: digestive.score,
+    },
+    causalLinks,
+  };
+}
